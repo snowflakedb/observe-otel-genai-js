@@ -110,6 +110,7 @@ export type {
   ModelRef,
   ParentGenerationRef,
   SpanContextLike,
+  SystemPrompt,
   ToolDefinition,
   ConversationSnapshotKind,
 } from './models/generation.js';

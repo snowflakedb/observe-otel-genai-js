@@ -1003,6 +1003,62 @@ describe('GenAIOtelTracingProcessor', () => {
     const agentSpan = only(agentSpans());
     expect(String(agentSpan.attributes['gen_ai.input.messages'])).toContain('hi');
     expect(String(agentSpan.attributes['gen_ai.output.messages'])).toContain('hello');
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.system_instructions']))).toEqual([
+      { type: 'text', content: 'Be brief.' },
+    ]);
+  });
+
+  it('records the agent instructions from a Responses model call', async () => {
+    const trace = makeTrace();
+    await processor.onTraceStart(trace);
+    const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' });
+    await processor.onSpanStart(agent);
+    await runSpan(
+      processor,
+      makeSpan(
+        trace.traceId,
+        { type: 'response', _input: 'hi', _response: { instructions: 'Be brief.', output: [] } },
+        { parentId: agent.spanId },
+      ),
+    );
+    await processor.onSpanEnd(agent);
+    await processor.onTraceEnd(trace);
+
+    const agentSpan = only(agentSpans());
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.system_instructions']))).toEqual([
+      { type: 'text', content: 'Be brief.' },
+    ]);
+  });
+
+  it('records the agent instructions from a Chat Completions model call, apart from its input', async () => {
+    const trace = makeTrace();
+    await processor.onTraceStart(trace);
+    const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' });
+    await processor.onSpanStart(agent);
+    await runSpan(
+      processor,
+      makeSpan(
+        trace.traceId,
+        {
+          type: 'generation',
+          model: 'gpt-4o',
+          input: [
+            { role: 'system', content: 'Be brief.' },
+            { role: 'user', content: 'hi' },
+          ],
+          output: [{ choices: [{ message: { role: 'assistant', content: 'hello' } }] }],
+        },
+        { parentId: agent.spanId },
+      ),
+    );
+    await processor.onSpanEnd(agent);
+    await processor.onTraceEnd(trace);
+
+    const agentSpan = only(agentSpans());
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.system_instructions']))).toEqual([
+      { type: 'text', content: 'Be brief.' },
+    ]);
+    expect(String(agentSpan.attributes['gen_ai.input.messages'])).not.toContain('Be brief.');
   });
 
   it('keeps the agent input and output when the run is cut off before the agent ends', async () => {

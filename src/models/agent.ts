@@ -16,7 +16,7 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
-import type { ParentGenerationRef } from './generation.js';
+import type { ParentGenerationRef, SystemPrompt } from './generation.js';
 import type { Message } from './message.js';
 
 /**
@@ -42,6 +42,11 @@ export interface AgentInvocationStart {
    * `gen_ai.input.messages` attribute (subject to content-capture config).
    */
   input?: Message[];
+  /**
+   * The agent's instructions, given to its model apart from the chat history.
+   * Emitted as `gen_ai.system_instructions` (subject to content-capture config).
+   */
+  systemPrompt?: SystemPrompt;
   /** Model provider backing the agent (emitted as `gen_ai.provider.name`). */
   requestProvider?: string;
   /** Model the agent requests (emitted as `gen_ai.request.model`). */

@@ -6,6 +6,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `invoke_agent` spans carry the agent's instructions as `gen_ai.system_instructions`,
+  as semconv 1.37 allows. Set them with `AgentInvocationStart.systemPrompt` or
+  `recorder.setSystemPrompt(...)`. The Vercel AI SDK integration takes them from the
+  operation's `instructions`, the Claude Agent SDK from a string or custom
+  `systemPrompt` (root span only), and OpenAI Agents from the agent's first model
+  call. They follow the same content capture rules as on `chat` spans.
+- `systemPrompt` (on `GenerationStart`, `Generation` and `AgentInvocationStart`)
+  also takes a list of strings, written as one `gen_ai.system_instructions` part
+  each. The new `SystemPrompt` type is exported.
+
+### Fixed
+- `gen_ai.system_instructions` keeps separate system messages as separate parts
+  instead of joining them into one: Anthropic `system` text blocks (joined with
+  `\n` before), and AI SDK system messages (joined with `\n\n` before).
+- Vercel AI SDK: `instructions` / `system` given as a `SystemModelMessage` or a
+  list of them is now recorded. Before, only a plain string was.
+
 ## [0.2.0] - 2026-11-10
 
 ### Added

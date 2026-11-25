@@ -1324,9 +1324,37 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
   it('records the system prompt, tool arguments and tool result by default', async () => {
     await runToolLoop();
     const toolSpan = oneByName(h, 'execute_tool');
-    expect(oneByName(h, 'chat')?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeDefined();
+    expect(byName(h, 'chat')[0]?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeDefined();
+    expect(
+      JSON.parse(String(oneByName(h, 'invoke_agent')?.attributes[ATTR_SYSTEM_INSTRUCTIONS])),
+    ).toEqual([{ type: 'text', content: 'be terse' }]);
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_ARGUMENTS]).toBeDefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_RESULT]).toBeDefined();
+  });
+
+  it('records each system message as its own part on the agent and chat spans', async () => {
+    await drain(
+      streamText({
+        model: toolLoopModel(),
+        instructions: [
+          { role: 'system', content: 'be terse' },
+          { role: 'system', content: 'answer in French' },
+        ],
+        prompt: 'ping please',
+        tools: {
+          ping: tool({ inputSchema: z.object({}), execute: async () => 'pong' }),
+        },
+        stopWhen: (({ steps }: { steps: unknown[] }) => steps.length >= 2) as never,
+      }),
+    );
+
+    const expected = [
+      { type: 'text', content: 'be terse' },
+      { type: 'text', content: 'answer in French' },
+    ];
+    for (const span of [oneByName(h, 'invoke_agent'), ...byName(h, 'chat')]) {
+      expect(JSON.parse(String(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(expected);
+    }
   });
 
   it('records the tool definitions each model call is sent', async () => {
@@ -1352,6 +1380,7 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
       expect(chat.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
       expect(chat.attributes[ATTR_TOOL_DEFINITIONS]).toBeUndefined();
     }
+    expect(oneByName(h, 'invoke_agent')?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_ARGUMENTS]).toBeUndefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_RESULT]).toBeDefined();
   });

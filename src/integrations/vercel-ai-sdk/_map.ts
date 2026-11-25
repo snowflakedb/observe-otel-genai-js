@@ -402,12 +402,13 @@ export function mapStepOutput(content: AiContentPart[]): Message[] {
 /**
  * Converts an AI SDK provider-format prompt (`LanguageModelV4Prompt`, used by
  * generateObject step events) to observe-otel-genai `Message[]` + `systemPrompt`.
- * The `system` role carries a plain string (returned separately so it rides on
- * the seed's `systemPrompt`); other roles carry provider part arrays.
+ * Each `system` message carries a plain string (returned separately, one entry
+ * per message, so it rides on the seed's `systemPrompt`); other roles carry
+ * provider part arrays.
  */
 export function mapProviderPrompt(prompt: AiProviderMessage[]): {
   messages: Message[];
-  systemPrompt?: string;
+  systemPrompt?: string[];
 } {
   const messages: Message[] = [];
   const systemChunks: string[] = [];
@@ -427,8 +428,26 @@ export function mapProviderPrompt(prompt: AiProviderMessage[]): {
   }
   return {
     messages,
-    systemPrompt: systemChunks.length > 0 ? systemChunks.join('\n\n') : undefined,
+    systemPrompt: systemChunks.length > 0 ? systemChunks : undefined,
   };
+}
+
+/**
+ * The text of an AI SDK `instructions` / `system` value: a string, a
+ * `SystemModelMessage`, or a list of them. One entry per system message.
+ */
+export function systemPromptTexts(instructions: unknown): string[] | undefined {
+  const items = Array.isArray(instructions) ? instructions : [instructions];
+  const texts: string[] = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      texts.push(item);
+    } else if (item && typeof item === 'object') {
+      const content = (item as { content?: unknown }).content;
+      if (typeof content === 'string') texts.push(content);
+    }
+  }
+  return texts.length > 0 ? texts : undefined;
 }
 
 /** Converts provider-format content parts to observe-otel-genai `Part[]`. */

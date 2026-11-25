@@ -275,7 +275,7 @@ function mapAnthropicUsage(usage: AnthropicUsageShape | undefined) {
   };
 }
 
-function extractSystemText(blocks: unknown[] | undefined): string | undefined {
+function extractSystemText(blocks: unknown[] | undefined): string[] | undefined {
   if (!Array.isArray(blocks)) return undefined;
   const out: string[] = [];
   for (const b of blocks) {
@@ -284,7 +284,7 @@ function extractSystemText(blocks: unknown[] | undefined): string | undefined {
       if (block.type === 'text' && typeof block.text === 'string') out.push(block.text);
     }
   }
-  return out.length ? out.join('\n') : undefined;
+  return out.length ? out : undefined;
 }
 
 // -----------------------------------------------------------------------------
