@@ -156,8 +156,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Floor of the supported range, a mid-range minor, and whatever is current.
-        agents: ['0.14.3', '0.16.0', 'latest']
+        # Floor of the supported range and a mid-range minor. The newest release
+        # runs nightly in upstream-latest.yml instead, so an upstream release
+        # can't fail unrelated PRs.
+        agents: ['0.14.3', '0.16.0']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

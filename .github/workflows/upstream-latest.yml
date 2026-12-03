@@ -1,0 +1,177 @@
+# Copyright 2026 Snowflake Inc.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Users get the newest release inside our peer ranges, but the lockfile pins
+# CI to whatever was last resolved. This runs the suite nightly against the
+# newest in-range release of each integration's SDK, and checks for releases
+# that fall outside the ranges. It runs on a schedule rather than on PRs so an
+# upstream release can't fail unrelated PRs. Scheduled failures open (and
+# successes close) one tracking issue per check.
+name: Upstream latest
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  newest-in-range:
+    name: "${{ matrix.name }} (newest in peer range)"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: openai
+            peer: openai
+            packages: openai
+          - name: '@anthropic-ai/sdk'
+            peer: '@anthropic-ai/sdk'
+            packages: '@anthropic-ai/sdk'
+          - name: '@langchain/core'
+            peer: '@langchain/core'
+            packages: '@langchain/core'
+          - name: ai
+            peer: ai
+            packages: ai
+          # The Agents packages release in lockstep, so they move together.
+          - name: '@openai/agents'
+            peer: '@openai/agents-core'
+            packages: '@openai/agents @openai/agents-core @openai/agents-openai @openai/agents-extensions'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # `pnpm add` keeps the locked version whenever it already satisfies the
+      # range it is given, so resolve the newest match explicitly.
+      - name: Resolve the newest release in the peer range
+        id: resolve
+        env:
+          PEER: ${{ matrix.peer }}
+        run: |
+          range=$(node -p "require('./package.json').peerDependencies[process.env.PEER]")
+          version=$(pnpm --silent dlx semver@7 -r "$range" $(npm view "$PEER" versions --json | jq -r '.[]') | tail -1)
+          if [ -z "$version" ]; then
+            echo "::error::No published $PEER release satisfies $range"
+            exit 1
+          fi
+          echo "$PEER $version (peer range $range)"
+          echo "range=$range" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Install ${{ matrix.name }} ${{ steps.resolve.outputs.version }}
+        id: install
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          specs=()
+          for p in $PACKAGES; do specs+=("$p@$VERSION"); done
+          pnpm add -D "${specs[@]}"
+          pnpm ls $PACKAGES
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      # Run the tests even when the typecheck fails, so one run shows both.
+      - name: Test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm run test:ci
+
+      - name: Update the tracking issue
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ job.status }}
+          NAME: ${{ matrix.name }}
+          PEER: ${{ matrix.peer }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+          RANGE: ${{ steps.resolve.outputs.range }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" = success ]; then
+            body="\`$PEER@$VERSION\` passes: $RUN_URL"
+          else
+            body="The suite fails against \`$PEER@$VERSION\`, the newest release in the peer range \`$RANGE\`: $RUN_URL"
+          fi
+          scripts/upstream-issue.sh "$STATUS" "Upstream latest: $NAME" "$PEER@$VERSION" "$body"
+
+  # A release outside a peer range is one users can install but we never test,
+  # and package managers warn about the peer mismatch.
+  peer-ranges:
+    name: Newest releases inside peer ranges
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      - run: corepack enable
+
+      - name: Compare each peer's newest release with its range
+        id: check
+        run: |
+          outside=""
+          for peer in $(node -p "Object.keys(require('./package.json').peerDependencies).join(' ')"); do
+            range=$(PEER="$peer" node -p "require('./package.json').peerDependencies[process.env.PEER]")
+            latest=$(npm view "$peer" version)
+            if ! pnpm --silent dlx semver@7 -r "$range" "$latest" >/dev/null; then
+              echo "::warning::$peer $latest is outside the peer range $range"
+              outside+="$peer@$latest (peer range $range)"$'\n'
+            fi
+          done
+          {
+            echo 'outside<<EOF'
+            printf '%s' "$outside"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+          [ -z "$outside" ]
+
+      - name: Update the tracking issue
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ job.status }}
+          OUTSIDE: ${{ steps.check.outputs.outside }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$STATUS" = success ]; then
+            body="Every peer's newest release is inside its range: $RUN_URL"
+          else
+            body="These releases are outside our peer ranges, so users can install them but CI never tests them:"$'\n\n'"$(sed 's/^/- /' <<<"$OUTSIDE")"$'\n\n'"$RUN_URL"
+          fi
+          markers=$(sed 's/ (.*//' <<<"$OUTSIDE")
+          scripts/upstream-issue.sh "$STATUS" "Upstream latest: releases outside peer ranges" "$markers" "$body"
