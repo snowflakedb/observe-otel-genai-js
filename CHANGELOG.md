@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- With `@openai/agents` 0.23 or later, a failed `Runner.run()` set `error.type`
+  to `_OTHER` on its `invoke_workflow` span and workflow duration metric,
+  instead of the error's class, such as `AuthenticationError`. From 0.23 the
+  SDK ends the trace before `run()` rejects, so the span closed before the
+  error reached it.
+
 ## [0.2.0] - 2026-11-10
 
 ### Added
