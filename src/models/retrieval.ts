@@ -16,6 +16,7 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
+import type { CallerAttributes } from './attributes.js';
 
 /**
  * Seed fields used when retrieval recording starts.
@@ -25,7 +26,7 @@ import type { ContentCaptureMode } from '../content/capture.js';
  * search system — the "R" in a RAG pipeline. See the OTel GenAI conventions,
  * span type `gen_ai.retrieval.client`.
  */
-export interface RetrievalStart {
+export interface RetrievalStart extends CallerAttributes {
   /**
    * Identifier for the data source being queried (e.g. the vector store /
    * index / collection name). Emitted as `gen_ai.data_source.id` and used in
@@ -55,7 +56,9 @@ export interface RetrievalStart {
   userId?: string;
   /** Per-call content-capture override (see `GenerationStart.contentCapture`). */
   contentCapture?: ContentCaptureMode;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
   startedAt?: Date | number;
 }

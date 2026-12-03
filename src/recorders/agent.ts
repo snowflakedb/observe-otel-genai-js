@@ -67,6 +67,8 @@ export class AgentInvocationRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   /** Records the agent's input when it is only known after the span started. Replaces `seed.input`. */
@@ -118,6 +120,7 @@ export class AgentInvocationRecorder extends RecorderBase {
         mode,
       );
     }
+    this.applyCallerAttributes();
 
     this.recordExceptionIfAny(this.callError, mode);
     const classified =
@@ -136,6 +139,7 @@ export class AgentInvocationRecorder extends RecorderBase {
       userId: this.seed.userId,
       errorType: classified.errorType,
       errorCategory: classified.errorCategory,
+      metricAttributes: this.callerMetricLabels(mode),
     });
 
     this.span.end(new Date(completedAtMs));
@@ -175,6 +179,8 @@ export class AgentCreationRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   /** Records a setup-time error (e.g. tool registration threw). */
@@ -190,6 +196,7 @@ export class AgentCreationRecorder extends RecorderBase {
 
     this.span.updateName(agentCreateSpanName(this.seed.agentName));
     applyAgentCreationAttributes(this.span, this.seed);
+    this.applyCallerAttributes();
 
     this.recordExceptionIfAny(this.callError, mode);
     const classified =
@@ -207,6 +214,7 @@ export class AgentCreationRecorder extends RecorderBase {
       userId: this.seed.userId,
       errorType: classified.errorType,
       errorCategory: classified.errorCategory,
+      metricAttributes: this.callerMetricLabels(mode),
     });
 
     this.span.end(new Date(completedAtMs));

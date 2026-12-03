@@ -16,12 +16,13 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
+import type { CallerAttributes } from './attributes.js';
 import type { ModelRef } from './generation.js';
 
 /**
  * Seed fields used when embedding recording starts.
  */
-export interface EmbeddingStart {
+export interface EmbeddingStart extends CallerAttributes {
   model: ModelRef;
   agentName?: string;
   agentVersion?: string;
@@ -36,7 +37,9 @@ export interface EmbeddingStart {
   serverPort?: number;
   /** Per-call content-capture override (see `GenerationStart.contentCapture`). */
   contentCapture?: ContentCaptureMode;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
   startedAt?: Date | number;
 }
