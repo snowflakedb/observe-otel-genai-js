@@ -80,6 +80,8 @@ export interface AiStepStartEvent {
   modelId: string;
   messages: AiModelMessage[];
   instructions?: unknown;
+  /** The operation's `providerOptions`, with `prepareStep`'s merged in. */
+  providerOptions?: unknown;
 }
 
 export interface AiToolCall {
@@ -146,6 +148,7 @@ export interface AiChunkEvent {
  */
 export interface AiLanguageModelCallStartEvent extends AiCallSettings {
   callId: string;
+  provider?: string;
   tools?: unknown;
 }
 

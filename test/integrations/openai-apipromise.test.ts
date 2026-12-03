@@ -35,6 +35,7 @@ import {
   ATTR_INPUT_MESSAGES,
   ATTR_OPERATION_NAME,
   ATTR_REQUEST_MODEL,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_RESPONSE_ID,
   ATTR_RESPONSE_MODEL,
   ATTR_USAGE_INPUT_TOKENS,
@@ -431,6 +432,17 @@ describe('OpenAI adapter — APIPromise preservation (real SDK)', () => {
     expect(span?.attributes[ATTR_USAGE_INPUT_TOKENS]).toBe(20);
     expect(span?.attributes[ATTR_USAGE_OUTPUT_TOKENS]).toBe(8);
     expect(span?.attributes['gen_ai.system_instructions']).toBeDefined();
+  });
+
+  it('records reasoning.effort on responses.create() as the reasoning level', async () => {
+    nextResponse = () => jsonResponse(responsesMessage({ id: 'resp_r' }));
+    const openai = wrapOpenAI(h.client, makeClient());
+
+    await openai.responses.create({ model: 'gpt-x', input: 'hi', reasoning: { effort: 'low' } });
+    await tick();
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(span?.attributes[ATTR_REQUEST_REASONING_LEVEL]).toBe('low');
   });
 
   it('responses.create(...).withResponse() still works and records a span', async () => {

@@ -21,7 +21,42 @@ import {
   embedModelRefFromAi,
   modelRefFromAi,
   normalizeAiSdkProviderName,
+  requestParams,
 } from '../../src/integrations/vercel-ai-sdk/_model.js';
+
+describe('requestParams reasoning level', () => {
+  it('records the reasoning setting', () => {
+    expect(requestParams({ reasoning: 'high' }, 'openai.chat').reasoningLevel).toBe('high');
+    expect(requestParams({ reasoning: 'none' }).reasoningLevel).toBe('none');
+  });
+
+  it('records nothing for provider-default, which sends no effort', () => {
+    expect(requestParams({ reasoning: 'provider-default' }).reasoningLevel).toBeUndefined();
+    expect(requestParams({}).reasoningLevel).toBeUndefined();
+  });
+
+  it.each([
+    ['openai.responses', { openai: { reasoningEffort: 'low' } }],
+    ['xai.chat', { xai: { reasoningEffort: 'low' } }],
+    ['anthropic.messages', { anthropic: { effort: 'low' } }],
+    ['google.generative-ai', { google: { thinkingConfig: { thinkingLevel: 'low' } } }],
+  ])('prefers the effort in the %s provider options over reasoning', (provider, options) => {
+    const params = requestParams({ reasoning: 'high', providerOptions: options }, provider);
+    expect(params.reasoningLevel).toBe('low');
+  });
+
+  it("ignores another provider's options", () => {
+    const providerOptions = { anthropic: { effort: 'low' } };
+    expect(requestParams({ providerOptions }, 'openai.chat').reasoningLevel).toBeUndefined();
+    expect(requestParams({ providerOptions }).reasoningLevel).toBeUndefined();
+  });
+
+  it('ignores an effort that is not a string', () => {
+    const providerOptions = { openai: { reasoningEffort: null } };
+    const params = requestParams({ reasoning: 'medium', providerOptions }, 'openai.chat');
+    expect(params.reasoningLevel).toBe('medium');
+  });
+});
 
 describe('normalizeAiSdkProviderName', () => {
   it.each([

@@ -58,6 +58,7 @@ import {
   ATTR_REQUEST_MAX_TOKENS,
   ATTR_REQUEST_MODEL,
   ATTR_REQUEST_PRESENCE_PENALTY,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_REQUEST_SEED,
   ATTR_REQUEST_STOP_SEQUENCES,
   ATTR_REQUEST_STREAM,
@@ -172,6 +173,7 @@ export function applyGenerationAttributes(span: Span, view: GenerationAttributeV
   setStrArray(span, ATTR_REQUEST_STOP_SEQUENCES, view.stopSequences);
   setBool(span, ATTR_REQUEST_THINKING_ENABLED, view.thinkingEnabled);
   setNum(span, ATTR_REQUEST_THINKING_BUDGET, view.thinkingBudgetTokens);
+  setStr(span, ATTR_REQUEST_REASONING_LEVEL, view.reasoningLevel);
   setStr(span, ATTR_OUTPUT_TYPE, view.outputType);
   setStr(span, ATTR_SERVER_ADDRESS, view.serverAddress);
   setNum(span, ATTR_SERVER_PORT, view.serverPort);

@@ -700,7 +700,6 @@ class AgentRun {
     rec.setResult({ input: [...thread.history], responseId: messageId });
     if (ttftMs !== undefined) rec.setTimeToFirstToken(ttftMs / 1000);
     if (this.compacted) rec.setAttributes({ [ATTR_CONVERSATION_COMPACTED]: true });
-    if (thread.isMain) this.setReasoningLevel(rec);
 
     thread.call = { rec, messageId, model: resolvedModel, blocks: [], lastBlockAt: now };
     thread.lastModel = resolvedModel;
@@ -849,16 +848,17 @@ class AgentRun {
 
   /** Request settings that only the main thread uses: subagents have their own. */
   private mainRequestSettings(): Partial<GenerationStart> {
-    const { systemPrompt, thinking } = this.queryOptions;
+    const { systemPrompt, thinking, effort } = this.queryOptions;
     return {
       tools: this.toolDefinitions,
       systemPrompt: callerSystemPrompt(systemPrompt),
       thinkingEnabled: thinking?.type === 'enabled' ? true : undefined,
       thinkingBudgetTokens: thinking?.budgetTokens,
+      reasoningLevel: effort || undefined,
     };
   }
 
-  private setReasoningLevel(rec: AgentInvocationRecorder | GenerationRecorder): void {
+  private setReasoningLevel(rec: AgentInvocationRecorder): void {
     const { effort } = this.queryOptions;
     if (effort) rec.setAttributes({ [ATTR_REQUEST_REASONING_LEVEL]: effort });
   }

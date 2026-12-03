@@ -144,6 +144,8 @@ export function defaultDeriveOptions(event: DeriveOptionsEvent): VercelAdapterOp
 interface StepState {
   rec: GenerationRec;
   closedToolCallIds: Set<string>;
+  /** The step's `providerOptions`: the AI SDK leaves them off its model call event. */
+  providerOptions?: unknown;
 }
 
 /** Per-operation state, keyed by the AI SDK `callId`. */
@@ -244,7 +246,7 @@ class GenaiTelemetry {
     this.ops.set(event.callId, {
       agent,
       options,
-      request: requestParams(event),
+      request: requestParams(event, event.provider),
       streamed: STREAMED_OPERATIONS.has(event.operationId),
       steps: new Map(),
       tools: new Map(),
@@ -267,6 +269,7 @@ class GenaiTelemetry {
         operationName: OP_CHAT,
         systemPrompt,
         input,
+        providerOptions: event.providerOptions,
       },
     );
   }
@@ -297,7 +300,9 @@ class GenaiTelemetry {
   onLanguageModelCallStart(event: AiLanguageModelCallStartEvent): void {
     const step = this.get(event.callId)?.latestStep;
     if (!step) return;
-    step.rec.setResult(requestParams(event));
+    step.rec.setResult(
+      requestParams({ ...event, providerOptions: step.providerOptions }, event.provider),
+    );
     const tools = this.recordInputs(event) ? toolDefinitions(event.tools) : undefined;
     if (tools) step.rec.setResult({ tools });
   }
@@ -496,7 +501,12 @@ class GenaiTelemetry {
     op: OpState,
     stepNumber: number,
     model: { provider: string; modelId: string },
-    extra: { operationName: OperationName; systemPrompt?: string; input: Message[] },
+    extra: {
+      operationName: OperationName;
+      systemPrompt?: string;
+      input: Message[];
+      providerOptions?: unknown;
+    },
   ): void {
     const seed = {
       model: modelRefFromAi(model),
@@ -513,7 +523,11 @@ class GenaiTelemetry {
       op.streamed ? this.client.startStreamingGeneration(seed) : this.client.startGeneration(seed),
     );
     if (extra.input.length > 0) rec.setResult({ input: extra.input });
-    const step: StepState = { rec, closedToolCallIds: new Set() };
+    const step: StepState = {
+      rec,
+      closedToolCallIds: new Set(),
+      providerOptions: extra.providerOptions,
+    };
     op.steps.set(stepNumber, step);
     op.latestStep = step;
   }
