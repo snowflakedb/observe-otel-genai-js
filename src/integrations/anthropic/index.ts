@@ -42,6 +42,7 @@ import {
 } from '../_common/anthropic-blocks.js';
 import {
   type AdapterCallOptions,
+  callerAttributesFromOptions,
   createMetadataAccessor,
   identityFieldsFromOptions,
 } from '../_common/metadata.js';
@@ -95,6 +96,7 @@ async function runMessageCreate(
         : extractSystemText(params.system as unknown[]),
     ...identityFieldsFromOptions(options),
     contentCapture: options.contentCapture,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,

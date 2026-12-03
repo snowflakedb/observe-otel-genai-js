@@ -16,6 +16,7 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
+import type { CallerAttributes } from './attributes.js';
 import type { ParentGenerationRef } from './generation.js';
 import type { Message } from './message.js';
 
@@ -24,7 +25,7 @@ import type { Message } from './message.js';
  * overall task so nested LLM/tool calls parent under it via the active span
  * context.
  */
-export interface AgentInvocationStart {
+export interface AgentInvocationStart extends CallerAttributes {
   /** When unset, taken from the enclosing scope or the client config, then `fallbackAgentName`. */
   agentName?: string;
   /**
@@ -49,7 +50,9 @@ export interface AgentInvocationStart {
   conversationId?: string;
   userId?: string;
   parentGenerationIds?: ParentGenerationRef[];
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
   contentCapture?: ContentCaptureMode;
   startedAt?: Date | number;
@@ -65,7 +68,7 @@ export interface AgentInvocationStart {
  * agent definition, not a specific task) and no `conversationId` (creation is
  * per-agent, not per-conversation).
  */
-export interface AgentCreationStart {
+export interface AgentCreationStart extends CallerAttributes {
   agentName: string;
   agentId?: string;
   agentVersion?: string;
@@ -76,7 +79,9 @@ export interface AgentCreationStart {
   requestModel?: string;
   /** Emitted as `user.id`. */
   userId?: string;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
   startedAt?: Date | number;
 }

@@ -447,6 +447,24 @@ describe('OpenAIInstrumentation', () => {
     expect(roles).toEqual(['config-default', 'per-call']);
   });
 
+  it('merges withMetadata attributes over the config attributes key by key', async () => {
+    const client = await setup(() => chatCompletion(), {
+      attributes: { 'acme.region': 'us', 'acme.tenant.id': 'default' },
+    });
+
+    await client.chat.completions.create(
+      withMetadata(
+        { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] },
+        { attributes: { 'acme.tenant.id': 't-1' } },
+      ),
+    );
+
+    expect(onlyChatSpan(h).attributes).toMatchObject({
+      'acme.region': 'us',
+      'acme.tenant.id': 't-1',
+    });
+  });
+
   it('takes identity from withMetadata over the enclosing scope', async () => {
     const client = await setup(() => chatCompletion());
     const params = { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] };

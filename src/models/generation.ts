@@ -17,6 +17,7 @@
 
 import type { ContentCaptureMode } from '../content/capture.js';
 import type { OperationName, OutputType } from '../semconv.js';
+import type { CallerAttributes } from './attributes.js';
 import type { Message } from './message.js';
 import type { TokenUsage } from './usage.js';
 
@@ -83,7 +84,7 @@ export interface SpanContextLike {
  * know at request time; the matching `setResult(...)` payload fills in
  * response-side fields before `end()`.
  */
-export interface GenerationStart {
+export interface GenerationStart extends CallerAttributes {
   model: ModelRef;
   id?: string;
   conversationId?: string;
@@ -134,7 +135,9 @@ export interface GenerationStart {
   conversationSnapshotKind?: ConversationSnapshotKind;
 
   // Free-form correlation
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
 
   parentGenerationIds?: ParentGenerationRef[];
@@ -195,7 +198,9 @@ export interface Generation {
   startedAt?: Date | number;
   completedAt?: Date | number;
 
+  /** @deprecated Not written to spans or metrics; use the recorder's `setAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use the recorder's `setAttributes`. */
   metadata?: Record<string, unknown>;
 
   callError?: string;

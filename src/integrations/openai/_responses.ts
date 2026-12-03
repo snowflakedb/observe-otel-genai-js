@@ -46,7 +46,7 @@ import type { TokenUsage } from '../../models/usage.js';
 import { ATTR_USAGE_IS_PARTIAL, OP_CHAT } from '../../semconv.js';
 import { type ApiPromiseLike, instrumentApiPromise } from '../_common/api-promise.js';
 import type { AdapterCallOptions } from '../_common/metadata.js';
-import { identityFieldsFromOptions } from '../_common/metadata.js';
+import { callerAttributesFromOptions, identityFieldsFromOptions } from '../_common/metadata.js';
 import { providerOfHost } from '../_common/provider.js';
 import { outputTypeOf, serverOf } from '../_common/request.js';
 import { type StreamWrapOptions, wrapProviderStream } from '../_common/stream.js';
@@ -138,6 +138,7 @@ function buildResponsesSeed(
       options.conversationId ||
       (typeof p.conversation === 'string' ? p.conversation : p.conversation?.id),
     contentCapture: options.contentCapture,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,

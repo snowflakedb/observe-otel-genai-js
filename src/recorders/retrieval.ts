@@ -46,6 +46,8 @@ export class RetrievalRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   setResult(result: RetrievalResult): void {
@@ -74,6 +76,7 @@ export class RetrievalRecorder extends RecorderBase {
     if (allowRetrievalContent && captureConfig.enabled) {
       emitRetrievalContent(this.span, this.seed.queryText, result.documents, captureConfig);
     }
+    this.applyCallerAttributes();
 
     this.recordExceptionIfAny(this.callError, mode);
     const classified =
@@ -92,6 +95,7 @@ export class RetrievalRecorder extends RecorderBase {
       userId: this.seed.userId,
       errorType: classified.errorType,
       errorCategory: classified.errorCategory,
+      metricAttributes: this.callerMetricLabels(mode),
     });
 
     this.span.end(new Date(completedAtMs));

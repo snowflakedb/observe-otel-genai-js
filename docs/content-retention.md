@@ -79,6 +79,9 @@ In short, it covers:
   applies to exceptions your own code records on the span.
 - **Status message**: the status code (OK or ERROR) is kept, the message is
   dropped.
+- **Caller attributes not on the list**: keys in a call's `attributes` and
+  `metricAttributes` are filtered like the library's own, on the span and on
+  every metric data point. A `user.id` passes; an `acme.tenant.id` does not.
 - **Everything else not on the list.** Today that includes some metadata the
   library emits that has not been through privacy review yet: time to first
   chunk, partial-usage and compaction flags, reasoning level, embedding

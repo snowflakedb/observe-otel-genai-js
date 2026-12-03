@@ -62,6 +62,7 @@ import {
 
 import type { Client } from '../../client.js';
 import { OP_CHAT, OP_GENERATE_CONTENT } from '../../semconv.js';
+import { callerAttributesFromOptions } from '../_common/metadata.js';
 import { mapCallPrompt, mapStepOutput, toAgentInputMessages } from './_map.js';
 import {
   type VercelAdapterOptions,
@@ -108,6 +109,7 @@ export async function wrapGenerateText(
     ...identityFields(options),
     ...requestParams(params, aiProviderId(params.model)),
     systemPrompt: recording(params).inputs ? systemPromptOf(params) : undefined,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,
@@ -157,6 +159,7 @@ export function wrapStreamText(
     ...identityFields(options),
     ...requestParams(params, aiProviderId(params.model)),
     systemPrompt: recording(params).inputs ? systemPromptOf(params) : undefined,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,
@@ -232,6 +235,7 @@ export async function wrapGenerateObject(
     operationName: OP_GENERATE_CONTENT,
     ...identityFields(options),
     ...requestParams(params, aiProviderId(params.model)),
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,
@@ -276,6 +280,7 @@ export async function wrapEmbed(
     agentVersion: options.agentVersion,
     conversationId: options.conversationId,
     userId: options.userId,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
   });
@@ -309,6 +314,7 @@ export async function wrapEmbedMany(
     agentVersion: options.agentVersion,
     conversationId: options.conversationId,
     userId: options.userId,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
   });

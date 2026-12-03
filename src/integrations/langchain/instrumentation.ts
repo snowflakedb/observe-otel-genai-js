@@ -391,9 +391,9 @@ export class LangChainInstrumentation extends InstrumentationBase<LangChainInstr
 /**
  * Merges `_configureSync`'s metadata args (`inheritableMetadata` = `args[4]`,
  * `localMetadata` = `args[5]`) onto a manager we fabricated, mirroring its own
- * final step. These carry `configurable.thread_id`, which the handler reads as
- * `gen_ai.conversation.id`. Best-effort: no-ops on non-records or if the
- * manager lacks `addMetadata`.
+ * final step. These carry `thread_id` (LangGraph copies `configurable.thread_id`
+ * into them), which the handler reads as `gen_ai.conversation.id`. Best-effort:
+ * no-ops on non-records or if the manager lacks `addMetadata`.
  */
 function applyConfigureMetadata(manager: LangChainCallbackManager, args: unknown[]): void {
   if (typeof manager.addMetadata !== 'function') return;

@@ -35,7 +35,11 @@ import {
 } from '../../models/message.js';
 import { ATTR_USAGE_IS_PARTIAL, OP_CHAT } from '../../semconv.js';
 import { type ApiPromiseLike, instrumentApiPromise } from '../_common/api-promise.js';
-import { type AdapterCallOptions, identityFieldsFromOptions } from '../_common/metadata.js';
+import {
+  type AdapterCallOptions,
+  callerAttributesFromOptions,
+  identityFieldsFromOptions,
+} from '../_common/metadata.js';
 import { providerOfHost } from '../_common/provider.js';
 import { outputTypeOf, serverOf } from '../_common/request.js';
 import { type StreamWrapOptions, wrapProviderStream } from '../_common/stream.js';
@@ -172,6 +176,7 @@ function buildChatSeed(
     ...server,
     ...identityFieldsFromOptions(options),
     contentCapture: options.contentCapture,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
     parentGenerationIds: options.parentGenerationIds,
