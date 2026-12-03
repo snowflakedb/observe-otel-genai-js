@@ -193,6 +193,8 @@ export interface AiOperationStartEvent extends AiCallSettings {
   modelId?: string;
   messages?: AiModelMessage[];
   instructions?: unknown;
+  /** generateObject and streamObject carry their instructions here instead of `instructions`. */
+  system?: unknown;
   runtimeContext?: unknown;
 }
 
@@ -403,18 +405,23 @@ export function mapStepOutput(content: AiContentPart[]): Message[] {
 /**
  * Converts an AI SDK provider-format prompt (`LanguageModelV4Prompt`, used by
  * generateObject step events) to observe-otel-genai `Message[]` + `systemPrompt`.
- * Each `system` message carries a plain string (returned separately, one entry
- * per message, so it rides on the seed's `systemPrompt`); other roles carry
- * provider part arrays.
+ *
+ * The AI SDK puts the call's instructions at the front of this prompt as system
+ * messages, one per entry, ahead of the chat history, which can hold system
+ * messages of its own. The first `instructionCount` messages are returned as
+ * `systemPrompt`; the rest, system messages included, are chat history.
  */
-export function mapProviderPrompt(prompt: AiProviderMessage[]): {
+export function mapProviderPrompt(
+  prompt: AiProviderMessage[],
+  instructionCount = 0,
+): {
   messages: Message[];
   systemPrompt?: string[];
 } {
   const messages: Message[] = [];
   const systemChunks: string[] = [];
-  for (const msg of prompt) {
-    if (msg.role === 'system') {
+  for (const [i, msg] of prompt.entries()) {
+    if (i < instructionCount && msg.role === 'system') {
       if (typeof msg.content === 'string') systemChunks.push(msg.content);
       continue;
     }
@@ -431,6 +438,16 @@ export function mapProviderPrompt(prompt: AiProviderMessage[]): {
     messages,
     systemPrompt: systemChunks.length > 0 ? systemChunks : undefined,
   };
+}
+
+/**
+ * How many system messages an AI SDK `instructions` / `system` value becomes at
+ * the front of the provider prompt: one for a string or message, one per entry
+ * for a list.
+ */
+export function instructionCount(instructions: unknown): number {
+  if (instructions == null) return 0;
+  return Array.isArray(instructions) ? instructions.length : 1;
 }
 
 /**

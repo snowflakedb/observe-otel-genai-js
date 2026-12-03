@@ -63,6 +63,7 @@ import {
   type AiStepStartEvent,
   type AiToolExecutionEndEvent,
   type AiToolExecutionStartEvent,
+  instructionCount,
   mapModelMessages,
   mapProviderPrompt,
   mapStepOutput,
@@ -154,6 +155,8 @@ interface OpState {
   options: VercelAdapterOptions;
   /** Request parameters from the start event; each step's span opens with them. */
   request: RequestParams;
+  /** How many system messages the instructions add to the front of a generateObject prompt. */
+  instructionCount: number;
   streamed: boolean;
   steps: Map<number, StepState>;
   latestStep?: StepState;
@@ -224,6 +227,7 @@ class GenaiTelemetry {
         ? this.emitOperationSpan(deriveEvent)
         : this.emitOperationSpan;
 
+    const instructions = event.instructions ?? event.system;
     let agent: AgentInvocationRecorder | undefined;
     if (wantAgent) {
       const recordInputs = this.recordInputs(event);
@@ -240,7 +244,7 @@ class GenaiTelemetry {
         metadata: options.metadata,
         parentGenerationIds: options.parentGenerationIds,
         startedAt: this.client.now(),
-        systemPrompt: recordInputs ? systemPromptTexts(event.instructions) : undefined,
+        systemPrompt: recordInputs ? systemPromptTexts(instructions) : undefined,
         ...(input && input.length > 0 ? { input } : {}),
       });
     }
@@ -249,6 +253,7 @@ class GenaiTelemetry {
       agent,
       options,
       request: requestParams(event),
+      instructionCount: instructionCount(instructions),
       streamed: STREAMED_OPERATIONS.has(event.operationId),
       steps: new Map(),
       tools: new Map(),
@@ -278,7 +283,10 @@ class GenaiTelemetry {
     const op = this.get(event.callId);
     if (!op) return;
     const recordInputs = this.recordInputs(event);
-    const { messages, systemPrompt } = mapProviderPrompt(event.promptMessages ?? []);
+    const { messages, systemPrompt } = mapProviderPrompt(
+      event.promptMessages ?? [],
+      op.instructionCount,
+    );
     this.openStep(
       op,
       event.stepNumber ?? 0,

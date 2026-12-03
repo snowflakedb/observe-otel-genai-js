@@ -635,18 +635,19 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     chat: GenerationRecorder,
     data: SdkGenerationSpanData,
   ): void {
-    const { messages: input, systemPrompt } = mapProviderPrompt(
+    // As on the Chat Completions path, the agent's instructions arrive as a system
+    // message in the history, so every system message stays in the input.
+    const { messages: input } = mapProviderPrompt(
       (data.input ?? []) as unknown as AiProviderMessage[],
     );
     const output = mapAgentsItems(data.output);
     chat.setResult({
       input,
       output,
-      systemPrompt,
       usage: mapGenerationUsage(data.usage),
       stopReason: finishReasonFor(output),
     });
-    noteModelCall(record.agent, input, output, systemPrompt);
+    noteModelCall(record.agent, input, output);
   }
 
   /** Ends a span the SDK never ended, with the data it has. */

@@ -393,7 +393,7 @@ The workflow attributes are listed in [semconv-mapping.md](semconv-mapping.md#op
 
 ### Agent input and output
 
-When content capture is on, `invoke_agent` spans carry the input and instructions of the agent's first model call and the output of its last. On the Responses and AI SDK paths, the instructions go to `gen_ai.system_instructions` on the `invoke_agent` span, and on the AI SDK path also on the `chat` span. The Chat Completions path sends them as a system message in the request, where they can't be told apart from other system messages, so they stay in the agent span's `gen_ai.input.messages`.
+When content capture is on, `invoke_agent` spans carry the input of the agent's first model call and the output of its last. On the Responses path, the request's `instructions` also go to `gen_ai.system_instructions` on the `invoke_agent` span. The Chat Completions and AI SDK paths send the instructions as a system message in the request, where they can't be told apart from other system messages, so they stay in `gen_ai.input.messages`, on the AI SDK `chat` span too.
 
 With the SDK's `traceIncludeSensitiveData: false`, AI SDK `chat` spans carry no messages or token counts, and agent spans on the AI SDK and Chat Completions paths carry no messages, whatever the content capture mode. The default Responses path still reports its input and output, so agent spans there keep their messages.
 

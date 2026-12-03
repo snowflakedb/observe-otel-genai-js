@@ -10,10 +10,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `invoke_agent` spans carry the agent's instructions as `gen_ai.system_instructions`,
   as semconv 1.37 allows. Set them with `AgentInvocationStart.systemPrompt` or
   `recorder.setSystemPrompt(...)`. The Vercel AI SDK integration takes them from the
-  operation's `instructions`, the Claude Agent SDK from a string or custom
-  `systemPrompt` (root span only), and OpenAI Agents from the agent's first model
-  call on the Responses and AI SDK paths. They follow the same content capture
-  rules as on `chat` spans.
+  operation's `instructions` (`system` for `generateObject` and `streamObject`),
+  the Claude Agent SDK from a string or custom `systemPrompt` (root span only),
+  and OpenAI Agents from the `instructions` of the agent's first Responses call.
+  They follow the same content capture rules as on `chat` spans.
 - `systemPrompt` (on `GenerationStart`, `Generation` and `AgentInvocationStart`)
   also takes a list of strings, written as one `gen_ai.system_instructions` part
   each. The new `SystemPrompt` type is exported.
@@ -25,10 +25,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Vercel AI SDK: `instructions` / `system` given as a `SystemModelMessage` or a
   list of them is now recorded. Before, only a plain string was.
 - System messages that are part of the chat history are kept in
-  `gen_ai.input.messages`, as semconv asks, instead of being dropped: Vercel AI
-  SDK system messages in `prompt` / `messages` (with `allowSystemInMessages`), and
-  OpenAI Agents system messages on the Chat Completions path, the agent's
-  instructions included.
+  `gen_ai.input.messages`, as semconv asks, instead of being dropped or moved to
+  `gen_ai.system_instructions`:
+  - Vercel AI SDK: system messages in `prompt` / `messages` (with
+    `allowSystemInMessages`). Only the call's `instructions` / `system` go to
+    `gen_ai.system_instructions`, also on `generateObject` and `streamObject`,
+    which used to move every system message there.
+  - OpenAI Agents, Chat Completions and AI SDK paths: every system message in
+    the request, the agent's instructions included, since they can't be told
+    apart. Before, Chat Completions dropped them, and AI SDK `chat` spans moved
+    them to `gen_ai.system_instructions`.
 - With `@openai/agents` 0.23 or later, a failed `Runner.run()` set `error.type`
   to `_OTHER` on its `invoke_workflow` span and workflow duration metric,
   instead of the error's class, such as `AuthenticationError`. From 0.23 the

@@ -1384,6 +1384,46 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
     }
   });
 
+  it('splits generateObject instructions from system messages in its messages', async () => {
+    await generateObject({
+      model: new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: '{"ok":true}' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      schema: z.object({ ok: z.boolean() }),
+      instructions: [
+        { role: 'system', content: 'be terse' },
+        { role: 'system', content: 'answer in French' },
+      ],
+      allowSystemInMessages: true,
+      messages: [
+        { role: 'system', content: 'stay polite' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    const instructions = [
+      { type: 'text', content: 'be terse' },
+      { type: 'text', content: 'answer in French' },
+    ];
+    const agent = oneByName(h, 'invoke_agent');
+    const generateContent = h.spans
+      .getFinishedSpans()
+      .find((s) => s.attributes[ATTR_OPERATION_NAME] === OP_GENERATE_CONTENT);
+    expect(JSON.parse(String(agent?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(instructions);
+    expect(JSON.parse(String(generateContent?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(
+      instructions,
+    );
+    expect(JSON.parse(String(generateContent?.attributes[ATTR_INPUT_MESSAGES]))).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'stay polite' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ]);
+  });
+
   it('records the tool definitions each model call is sent', async () => {
     await runToolLoop();
     const chats = byName(h, 'chat');
