@@ -357,35 +357,25 @@ describe('genaiTelemetryIntegration', () => {
     expect(oneByName(h, 'chat')?.attributes[ATTR_REQUEST_TEMPERATURE]).toBe(0);
   });
 
-  it("records the call's reasoning setting on each chat span", async () => {
-    registerTelemetry(genaiTelemetryIntegration(h.client));
-    const model = new MockLanguageModelV3({
-      doGenerate: async () => ({
-        content: [{ type: 'text', text: 'hi' }],
-        finishReason: v7Finish('stop'),
-        usage: v7Usage(1, 1),
-        warnings: [],
-      }),
-    });
-    await generateText({ model, prompt: 'hi', reasoning: 'high' });
-    await drain(streamText({ model: textStreamModel('hi'), prompt: 'hi', reasoning: 'high' }));
-
-    const calls = h.spans.getFinishedSpans().filter((s) => s.name.startsWith('chat'));
-    expect(calls).toHaveLength(2);
-    for (const span of calls) {
-      expect(span.attributes[ATTR_REQUEST_REASONING_LEVEL], span.name).toBe('high');
-    }
-  });
-
-  it('records the effort in providerOptions over the reasoning setting', async () => {
+  it('records the effort in providerOptions on each chat span', async () => {
     registerTelemetry(genaiTelemetryIntegration(h.client));
     const settings = {
       prompt: 'hi',
-      reasoning: 'high',
       providerOptions: { openai: { reasoningEffort: 'low' } },
     } as const;
+    await generateText({
+      model: new MockLanguageModelV3({
+        provider: 'openai.responses',
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: 'hi' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      ...settings,
+    });
     await drain(streamText({ model: textStreamModel('hi', 'openai.responses'), ...settings }));
-    // generateObject does not report its reasoning setting to telemetry, only providerOptions.
     await generateObject({
       model: new MockLanguageModelV3({
         provider: 'openai.responses',
@@ -403,17 +393,15 @@ describe('genaiTelemetryIntegration', () => {
     const calls = h.spans
       .getFinishedSpans()
       .filter((s) => s.attributes[ATTR_OPERATION_NAME] !== 'invoke_agent');
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
     for (const span of calls) {
       expect(span.attributes[ATTR_REQUEST_REASONING_LEVEL], span.name).toBe('low');
     }
   });
 
-  it('records no reasoning level for provider-default', async () => {
+  it('records no reasoning level for the provider-neutral reasoning setting', async () => {
     registerTelemetry(genaiTelemetryIntegration(h.client));
-    await drain(
-      streamText({ model: textStreamModel('hi'), prompt: 'hi', reasoning: 'provider-default' }),
-    );
+    await drain(streamText({ model: textStreamModel('hi'), prompt: 'hi', reasoning: 'high' }));
 
     expect(oneByName(h, 'chat')?.attributes).not.toHaveProperty(ATTR_REQUEST_REASONING_LEVEL);
   });

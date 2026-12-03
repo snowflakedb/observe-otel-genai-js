@@ -141,8 +141,6 @@ export interface AiCallSettings {
   presencePenalty?: number;
   stopSequences?: unknown;
   seed?: number;
-  /** Provider-neutral reasoning effort, such as `'high'` or `'provider-default'`. */
-  reasoning?: unknown;
   /** Keyed by provider, such as `openai` or `anthropic`. */
   providerOptions?: unknown;
 }
@@ -176,28 +174,16 @@ export function requestParams(settings: AiCallSettings, provider?: string): Requ
       ? settings.stopSequences.filter((x): x is string => typeof x === 'string')
       : undefined,
     seed: settings.seed,
-    reasoningLevel: reasoningLevel(settings, provider),
+    reasoningLevel: providerOptionsEffort(settings.providerOptions, provider),
   };
-}
-
-/**
- * The provider's own effort option wins over `reasoning`, as it does in the AI
- * SDK. `'provider-default'` sends no effort.
- */
-function reasoningLevel(
-  settings: AiCallSettings,
-  provider: string | undefined,
-): string | undefined {
-  const fromProviderOptions = providerOptionsEffort(settings.providerOptions, provider);
-  if (fromProviderOptions) return fromProviderOptions;
-  const { reasoning } = settings;
-  return typeof reasoning === 'string' && reasoning !== 'provider-default' ? reasoning : undefined;
 }
 
 /**
  * The effort in the provider's `providerOptions` entry: `reasoningEffort` for
  * OpenAI and OpenAI-compatible providers, `effort` for Anthropic, and
- * `thinkingConfig.thinkingLevel` for Google.
+ * `thinkingConfig.thinkingLevel` for Google. The provider-neutral `reasoning`
+ * setting is not read: the AI SDK may round it or turn it into a token budget,
+ * so it is not the value sent to the provider.
  */
 function providerOptionsEffort(
   providerOptions: unknown,

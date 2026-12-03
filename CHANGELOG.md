@@ -11,7 +11,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Anthropic and Vercel AI SDK integrations, holding the reasoning effort the
   request sent: OpenAI `reasoning_effort` or `reasoning.effort`, Anthropic
   `output_config.effort`, and for the Vercel AI SDK the effort in the model
-  provider's `providerOptions` entry, else the `reasoning` setting. Before,
+  provider's `providerOptions` entry. Before,
   only the Claude Agent SDK integration recorded it.
 
 ## [0.2.0] - 2026-11-10

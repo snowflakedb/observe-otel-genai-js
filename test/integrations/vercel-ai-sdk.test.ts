@@ -411,7 +411,6 @@ describe('Vercel AI SDK adapter — wrapGenerateObject', () => {
       model,
       schema: z.object({ ok: z.boolean() }),
       prompt: 'hi',
-      reasoning: 'high',
       providerOptions: { anthropic: { effort: 'low' } },
     });
 

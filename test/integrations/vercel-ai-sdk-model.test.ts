@@ -25,24 +25,19 @@ import {
 } from '../../src/integrations/vercel-ai-sdk/_model.js';
 
 describe('requestParams reasoning level', () => {
-  it('records the reasoning setting', () => {
-    expect(requestParams({ reasoning: 'high' }, 'openai.chat').reasoningLevel).toBe('high');
-    expect(requestParams({ reasoning: 'none' }).reasoningLevel).toBe('none');
-  });
-
-  it('records nothing for provider-default, which sends no effort', () => {
-    expect(requestParams({ reasoning: 'provider-default' }).reasoningLevel).toBeUndefined();
-    expect(requestParams({}).reasoningLevel).toBeUndefined();
-  });
-
   it.each([
     ['openai.responses', { openai: { reasoningEffort: 'low' } }],
     ['xai.chat', { xai: { reasoningEffort: 'low' } }],
     ['anthropic.messages', { anthropic: { effort: 'low' } }],
     ['google.generative-ai', { google: { thinkingConfig: { thinkingLevel: 'low' } } }],
-  ])('prefers the effort in the %s provider options over reasoning', (provider, options) => {
-    const params = requestParams({ reasoning: 'high', providerOptions: options }, provider);
-    expect(params.reasoningLevel).toBe('low');
+  ])('records the effort in the %s provider options', (provider, options) => {
+    expect(requestParams({ providerOptions: options }, provider).reasoningLevel).toBe('low');
+  });
+
+  it('does not read the provider-neutral reasoning setting', () => {
+    const settings = { reasoning: 'high' } as Parameters<typeof requestParams>[0];
+    expect(requestParams(settings, 'openai.chat').reasoningLevel).toBeUndefined();
+    expect(requestParams({}).reasoningLevel).toBeUndefined();
   });
 
   it("ignores another provider's options", () => {
@@ -53,8 +48,7 @@ describe('requestParams reasoning level', () => {
 
   it('ignores an effort that is not a string', () => {
     const providerOptions = { openai: { reasoningEffort: null } };
-    const params = requestParams({ reasoning: 'medium', providerOptions }, 'openai.chat');
-    expect(params.reasoningLevel).toBe('medium');
+    expect(requestParams({ providerOptions }, 'openai.chat').reasoningLevel).toBeUndefined();
   });
 });
 

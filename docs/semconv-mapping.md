@@ -59,7 +59,7 @@ On generation spans, when the call sets them, unless noted.
 | `gen_ai.request.stream` | bool | `true` on streaming generations; not written otherwise |
 | `gen_ai.output.type` | string | requested output type: `text`, `json`, `image`, or `speech`. The OpenAI integration sets `json` or `text` from `response_format` (Chat Completions) or `text.format` (Responses). |
 | `gen_ai.request.encoding_formats` | string[] | `embeddings` spans only |
-| `gen_ai.request.reasoning.level` | string | the reasoning effort requested, as sent. OpenAI: `reasoning_effort` (Chat Completions) or `reasoning.effort` (Responses). Anthropic: `output_config.effort`. Vercel AI SDK: the effort in the model provider's `providerOptions` entry (`reasoningEffort`, Anthropic's `effort`, or Google's `thinkingConfig.thinkingLevel`), else the `reasoning` setting unless it is `provider-default`. Claude Agent SDK: the `effort` option, on `invoke_agent` and the main thread's generation spans. |
+| `gen_ai.request.reasoning.level` | string | the reasoning effort requested, as sent. OpenAI: `reasoning_effort` (Chat Completions) or `reasoning.effort` (Responses). Anthropic: `output_config.effort`. Vercel AI SDK: the effort in the model provider's `providerOptions` entry (`reasoningEffort`, Anthropic's `effort`, or Google's `thinkingConfig.thinkingLevel`); the provider-neutral `reasoning` setting is not recorded. Claude Agent SDK: the `effort` option, on `invoke_agent` and the main thread's generation spans. |
 
 ### Response / usage
 
