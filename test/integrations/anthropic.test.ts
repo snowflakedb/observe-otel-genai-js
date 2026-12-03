@@ -301,12 +301,17 @@ describe('Anthropic adapter — wrapAnthropic proxy + withMetadata', () => {
           max_tokens: 8,
           messages: [{ role: 'user', content: 'hi' }],
         },
-        { agentName: 'responder', conversationId: 'conv-anthropic-1' },
+        {
+          agentName: 'responder',
+          conversationId: 'conv-anthropic-1',
+          attributes: { 'acme.tenant.id': 't-1' },
+        },
       ),
     );
 
     const [span] = h.spans.getFinishedSpans();
     expect(span?.attributes['gen_ai.agent.name']).toBe('responder');
     expect(span?.attributes['gen_ai.conversation.id']).toBe('conv-anthropic-1');
+    expect(span?.attributes['acme.tenant.id']).toBe('t-1');
   });
 });

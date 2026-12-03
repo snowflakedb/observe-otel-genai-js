@@ -75,6 +75,8 @@ export class GenerationRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   /**
@@ -153,6 +155,7 @@ export class GenerationRecorder extends RecorderBase {
       // see provider + name.
       model: this.mergedModel(generation.model),
     });
+    this.applyCallerAttributes();
     if (stripped) {
       // The "skip empty string" rule in setStr means an empty conversationTitle
       // would simply not set the attribute. We DO want a deliberate empty
@@ -182,7 +185,7 @@ export class GenerationRecorder extends RecorderBase {
     this.setSpanStatus(classified);
 
     // 7. Record histograms.
-    this.recordMetrics(generation, completedAtMs, classified);
+    this.recordMetrics(generation, completedAtMs, classified, mode);
 
     // 8. Capture trace/span ids onto the result for downstream correlation.
     const spanCtx = this.span.spanContext();
@@ -269,6 +272,7 @@ export class GenerationRecorder extends RecorderBase {
     generation: Generation,
     completedAtMs: number,
     classified: { errorType: string; errorCategory: string },
+    mode: ContentCaptureMode,
   ) {
     const durationSeconds = Math.max(0, (completedAtMs - this.startedAtMs) / 1000);
     const labels = {
@@ -278,6 +282,7 @@ export class GenerationRecorder extends RecorderBase {
       agentName: generation.agentName ?? '',
       conversationId: generation.conversationId,
       userId: generation.userId,
+      metricAttributes: this.callerMetricLabels(mode),
     };
 
     this.host.metrics.recordOperationDuration(durationSeconds, {

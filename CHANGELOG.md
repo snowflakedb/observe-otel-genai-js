@@ -6,6 +6,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Caller attributes: every start call and integration takes `attributes`,
+  written on the span, and `metricAttributes`, added to every metric data point
+  the operation records. Keys are written as given, so a tenant or a feature
+  can use a semantic-convention key or a namespace of its own. A caller key wins
+  over the library's value for it, except `error.type`, `error.category` and
+  `gen_ai.token.type`. Recorders gain `setMetricAttributes(...)`, and an
+  attribute set with `setAttributes(...)` now also wins over the library's
+  value at the end of the span. The Vercel AI SDK, OpenAI, Anthropic, LangChain
+  and Claude Agent SDK integrations pass both to every span and metric of a
+  call, its `execute_tool` spans included. `withMetadata` merges them over the
+  instrumentation config's key by key. Under `allow_list` only keys on the list
+  are kept, of both. `CallerAttributes` is exported.
+
+### Deprecated
+- `tags` and `metadata` on the start calls, the generation result, the client
+  config and the integration options. They were never written to spans or
+  metrics; use `attributes` or `metricAttributes`.
+
 ## [0.2.0] - 2026-11-10
 
 ### Added
