@@ -24,7 +24,7 @@ Messages and tool definitions appear only once [content capture](#content-captur
 | Request parameters (`temperature`, `top_p`, …) | yes | yes | OpenAI model paths, from `OpenAIInstrumentation` | yes | — | partial: system prompt, effort, thinking |
 | `execute_tool` spans | telemetry integration only | no, tool calls stay in the messages | yes | no, tool calls stay in the messages | yes | yes |
 | Time to first token on streams | `streamText`, `streamObject` and `wrapStreamText` | yes | yes | yes | yes | with `includePartialMessages` |
-| Per-call tags and metadata | `deriveOptions` or wrapper options | `withMetadata` | `Trace.metadata` | `withMetadata` | handler options | `wrapQuery` options or instrumentation config |
+| Per-call `attributes` and `metricAttributes` | `deriveOptions` or wrapper options | `withMetadata` or instrumentation config | — (`Trace.metadata` is recorded) | `withMetadata` | handler options | `wrapQuery` options or instrumentation config |
 | `invoke_agent` spans | telemetry integration | — | yes | — | top-level chains, agent graphs, named nested graphs | yes |
 | Nested `invoke_agent` for subagents | a call made inside a tool | — | agents used as tools | — | named LangGraph graphs | yes |
 | OpenTelemetry instrumentation class | yes | yes | yes | — | yes | yes |
@@ -157,7 +157,7 @@ await generateText({
 
 Options:
 
-- `deriveOptions(event)`: returns the identity, `tags` and `metadata` for one call, from its `functionId` and `runtimeContext`. The default reads `functionId` (or `runtimeContext.agent`) as the agent name, and `runtimeContext.conversationId` and `runtimeContext.userId`. The AI SDK passes on only the `runtimeContext` fields you list in `telemetry.includeRuntimeContext`.
+- `deriveOptions(event)`: returns the identity, `attributes` and `metricAttributes` for one call, from its `functionId` and `runtimeContext`. The default reads `functionId` (or `runtimeContext.agent`) as the agent name, and `runtimeContext.conversationId` and `runtimeContext.userId`. The AI SDK passes on only the `runtimeContext` fields you list in `telemetry.includeRuntimeContext`. The call's `invoke_agent`, `chat`, `execute_tool` and `embeddings` spans each get the `attributes`, and their metrics the `metricAttributes` (see [Caller attributes](semconv-mapping.md#caller-attributes)).
 - `emitOperationSpan` (`boolean | (event) => boolean`, default `true`): whether each call gets an `invoke_agent` span above its steps. Pass a function to keep it for real agents and drop it for one-shot calls. Without it, `execute_tool` spans sit under the `chat` span that asked for them.
 
 The integration sees every AI SDK v7 call, except one that sets its own `telemetry.integrations` (which replace the registered ones) or `telemetry.isEnabled: false`. Calls through AI SDK v6 or older are not traced.
@@ -192,7 +192,7 @@ Limits: the integration does not trace `rerank`, since the GenAI conventions hav
 
 ### Wrappers
 
-`wrapGenerateText`, `wrapStreamText`, `wrapGenerateObject`, `wrapEmbed` and `wrapEmbedMany` each trace one call. The third argument takes identity, `tags` and `metadata`:
+`wrapGenerateText`, `wrapStreamText`, `wrapGenerateObject`, `wrapEmbed` and `wrapEmbedMany` each trace one call. The third argument takes identity, `attributes` and `metricAttributes`:
 
 ```ts
 import { openai } from '@ai-sdk/openai';
@@ -271,7 +271,7 @@ registerInstrumentations({
 });
 ```
 
-- The config takes `client`, `contentCapture`, `tags`, `metadata`, `turnIndex`, `turnRole` and `parentGenerationIds`. These are process-wide defaults; `withMetadata` overrides them per call. Without a `client`, one is built from the registered providers.
+- The config takes `client`, `contentCapture`, `attributes`, `metricAttributes`, `turnIndex`, `turnRole` and `parentGenerationIds`. These are process-wide defaults; `withMetadata` overrides them per call, except that its `attributes` and `metricAttributes` are merged over the config's key by key. Without a `client`, one is built from the registered providers.
 - It covers the same three methods as `wrapOpenAI`. Leaving `wrapOpenAI` in place is fine: it passes the call through to the patched method, metadata included, so each request still produces one span.
 - CommonJS needs no extra setup. Under ESM, use the OpenTelemetry loader hook (`node --import` a preload that calls `register('@opentelemetry/instrumentation/hook.mjs', ...)`), or hand the module over once at startup:
 
@@ -550,7 +550,7 @@ await graph.invoke(input, {
 Handler options:
 
 - `captureChains` (default `true`): set `false` to skip `invoke_agent` and `invoke_workflow` spans and record only model, tool and retriever spans.
-- `contentCapture`, `tags`, `metadata`, `turnIndex`, `turnRole`.
+- `contentCapture`, `attributes`, `metricAttributes`, `turnIndex`, `turnRole`. The `attributes` go on every span the handler records and the `metricAttributes` on every metric.
 
 When one handler is reused across many requests, call `await handler.dispose()` on shutdown. It ends runs whose end or error callback never fired, such as abandoned streams.
 
@@ -648,7 +648,7 @@ node --import ./preload.mjs app.mjs
 
 It patches both the package root and the `@anthropic-ai/claude-agent-sdk/core` entry, which the SDK ships from 0.3.282.
 
-The config takes the `wrapQuery` options except identity (`contentCapture`, `tags`, …), plus an optional `client`; without one, a client is built from the registered providers.
+The config takes the `wrapQuery` options except identity (`contentCapture`, `attributes`, …), plus an optional `client`; without one, a client is built from the registered providers.
 
 Without the hook, or if the SDK was imported before the hook was registered, nothing is traced and nothing is logged. An app that loads the SDK with `require()` is not patched either; the instrumentation logs a warning then. In either case, or to avoid the hook, wrap the call site instead:
 

@@ -55,6 +55,8 @@ export class ToolExecutionRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   setResult(end: ToolExecutionEnd): void {
@@ -105,6 +107,7 @@ export class ToolExecutionRecorder extends RecorderBase {
 
     // Apply tool attributes (final pass).
     applyToolAttributes(this.span, this.seed);
+    this.applyCallerAttributes();
     if (stripped) {
       // The title is free text, so overwrite the value set at span start.
       this.span.setAttribute(ATTR_CONVERSATION_TITLE, '');
@@ -128,6 +131,7 @@ export class ToolExecutionRecorder extends RecorderBase {
       userId: this.seed.userId,
       errorType: classified.errorType,
       errorCategory: classified.errorCategory,
+      metricAttributes: this.callerMetricLabels(mode),
     });
 
     this.span.end(new Date(completedAtMs));

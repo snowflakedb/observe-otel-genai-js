@@ -1637,6 +1637,38 @@ describe('LangChain adapter — graph as agent or workflow', () => {
     expect(graph.name).toBe('invoke_agent Research_Agent');
   });
 
+  it('puts the handler attributes on the workflow, chat, and tool spans', async () => {
+    const handler = new GenAIOtelCallbackHandler({
+      client: h.client,
+      attributes: { 'acme.tenant.id': 't-1' },
+    });
+    await handler.handleChainStart!(
+      graphSerialized as never,
+      {} as never,
+      'g1',
+      undefined,
+      [],
+      {},
+      undefined,
+      'rag',
+    );
+    await handler.handleChatModelStart!(llmSerialized as never, [[]] as never, 'l1', 'g1');
+    await handler.handleLLMEnd!({ generations: [[{ text: 'hi' }]] } as never, 'l1');
+    await handler.handleToolStart!(toolSerialized as never, '{}', 't1', 'g1');
+    await handler.handleToolEnd!('result', 't1');
+    await handler.handleChainEnd!({} as never, 'g1');
+
+    const spans = h.spans.getFinishedSpans();
+    expect(spans.map((s) => s.attributes[ATTR_OPERATION_NAME]).sort()).toEqual([
+      OP_CHAT,
+      OP_EXECUTE_TOOL,
+      OP_INVOKE_WORKFLOW,
+    ]);
+    for (const span of spans) {
+      expect(span.attributes['acme.tenant.id'], span.name).toBe('t-1');
+    }
+  });
+
   it("gives a workflow and the spans under it the run's thread and user", async () => {
     const { graph, chat } = await topLevelGraph('rag', { thread_id: 't1', user_id: 'u1' });
     for (const span of [graph, chat]) {
