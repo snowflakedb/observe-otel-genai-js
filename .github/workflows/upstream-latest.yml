@@ -19,6 +19,10 @@
 # that fall outside the ranges. It runs on a schedule rather than on PRs so an
 # upstream release can't fail unrelated PRs. Scheduled failures open (and
 # successes close) one tracking issue per check.
+#
+# The jobs that install upstream releases get a read-only token. Only
+# newest-in-range-issues and peer-ranges can write issues, and neither runs
+# code from an unpinned package.
 name: Upstream latest
 
 on:
@@ -30,32 +34,59 @@ permissions:
   contents: read
 
 jobs:
+  # `pnpm add` keeps the locked version whenever it already satisfies the
+  # range it is given, so resolve the newest match explicitly.
+  resolve:
+    name: Resolve the newest releases in the peer ranges
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+
+      # The Agents packages release in lockstep, so they move together.
+      - name: Resolve the newest release in each peer range
+        id: resolve
+        env:
+          ENTRIES: |
+            [
+              {"name": "openai", "peer": "openai", "packages": "openai"},
+              {"name": "@anthropic-ai/sdk", "peer": "@anthropic-ai/sdk", "packages": "@anthropic-ai/sdk"},
+              {"name": "@langchain/core", "peer": "@langchain/core", "packages": "@langchain/core"},
+              {"name": "ai", "peer": "ai", "packages": "ai"},
+              {"name": "@openai/agents", "peer": "@openai/agents-core", "packages": "@openai/agents @openai/agents-core @openai/agents-openai @openai/agents-extensions"}
+            ]
+        run: |
+          npm install --silent --ignore-scripts --no-save --prefix "$RUNNER_TEMP/semver" semver@7.8.6
+          export SEMVER="$RUNNER_TEMP/semver/node_modules/semver"
+          matrix='[]'
+          while IFS= read -r entry; do
+            peer=$(jq -r .peer <<<"$entry")
+            range=$(PEER="$peer" node -p "require('./package.json').peerDependencies[process.env.PEER]")
+            published=$(npm view "$peer" versions --json)
+            # An empty version fails the entry in newest-in-range.
+            version=$(RANGE="$range" PUBLISHED="$published" node -p \
+              "require(process.env.SEMVER).maxSatisfying([].concat(JSON.parse(process.env.PUBLISHED)), process.env.RANGE) ?? ''")
+            echo "$peer ${version:-<none>} (peer range $range)"
+            matrix=$(jq -c --argjson entry "$entry" --arg range "$range" --arg version "$version" \
+              '. + [$entry + {range: $range, version: $version}]' <<<"$matrix")
+          done < <(jq -c '.[]' <<<"$ENTRIES")
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
   newest-in-range:
     name: "${{ matrix.name }} (newest in peer range)"
+    needs: resolve
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: openai
-            peer: openai
-            packages: openai
-          - name: '@anthropic-ai/sdk'
-            peer: '@anthropic-ai/sdk'
-            packages: '@anthropic-ai/sdk'
-          - name: '@langchain/core'
-            peer: '@langchain/core'
-            packages: '@langchain/core'
-          - name: ai
-            peer: ai
-            packages: ai
-          # The Agents packages release in lockstep, so they move together.
-          - name: '@openai/agents'
-            peer: '@openai/agents-core'
-            packages: '@openai/agents @openai/agents-core @openai/agents-openai @openai/agents-extensions'
+        include: ${{ fromJSON(needs.resolve.outputs.matrix) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -70,29 +101,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # `pnpm add` keeps the locked version whenever it already satisfies the
-      # range it is given, so resolve the newest match explicitly.
-      - name: Resolve the newest release in the peer range
-        id: resolve
-        env:
-          PEER: ${{ matrix.peer }}
-        run: |
-          range=$(node -p "require('./package.json').peerDependencies[process.env.PEER]")
-          version=$(pnpm --silent dlx semver@7 -r "$range" $(npm view "$PEER" versions --json | jq -r '.[]') | tail -1)
-          if [ -z "$version" ]; then
-            echo "::error::No published $PEER release satisfies $range"
-            exit 1
-          fi
-          echo "$PEER $version (peer range $range)"
-          echo "range=$range" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Install ${{ matrix.name }} ${{ steps.resolve.outputs.version }}
+      - name: Install ${{ matrix.name }} ${{ matrix.version }}
         id: install
         env:
+          PEER: ${{ matrix.peer }}
+          RANGE: ${{ matrix.range }}
           PACKAGES: ${{ matrix.packages }}
-          VERSION: ${{ steps.resolve.outputs.version }}
+          VERSION: ${{ matrix.version }}
         run: |
+          if [ -z "$VERSION" ]; then
+            echo "::error::No published $PEER release satisfies $RANGE"
+            exit 1
+          fi
           specs=()
           for p in $PACKAGES; do specs+=("$p@$VERSION"); done
           pnpm add -D "${specs[@]}"
@@ -106,24 +126,61 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm run test:ci
 
-      - name: Update the tracking issue
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+  # Reads each newest-in-range job's conclusion from the API rather than from
+  # anything those jobs wrote, since they run the code under test.
+  newest-in-range-issues:
+    name: Update the newest-in-range tracking issues
+    needs: [resolve, newest-in-range]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Update the tracking issues
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          STATUS: ${{ job.status }}
-          NAME: ${{ matrix.name }}
-          PEER: ${{ matrix.peer }}
-          VERSION: ${{ steps.resolve.outputs.version }}
-          RANGE: ${{ steps.resolve.outputs.range }}
+          MATRIX: ${{ needs.resolve.outputs.matrix }}
+          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          if [ "$STATUS" = success ]; then
-            body="\`$PEER@$VERSION\` passes: $RUN_URL"
-          else
-            body="The suite fails against \`$PEER@$VERSION\`, the newest release in the peer range \`$RANGE\`: $RUN_URL"
-          fi
-          scripts/upstream-issue.sh "$STATUS" "Upstream latest: $NAME" "$PEER@$VERSION" "$body"
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | {name, conclusion}' | jq -s .)
+          failed=0
+          while IFS= read -r entry; do
+            name=$(jq -r .name <<<"$entry")
+            peer=$(jq -r .peer <<<"$entry")
+            range=$(jq -r .range <<<"$entry")
+            version=$(jq -r .version <<<"$entry")
+            conclusion=$(jq -r --arg job "$name (newest in peer range)" \
+              'map(select(.name == $job)) | first | .conclusion // empty' <<<"$jobs")
+            case "$conclusion" in
+              success)
+                status=success
+                body="\`$peer@$version\` passes: $RUN_URL"
+                ;;
+              failure)
+                status=failure
+                if [ -z "$version" ]; then
+                  body="No published \`$peer\` release satisfies the peer range \`$range\`: $RUN_URL"
+                else
+                  body="The suite fails against \`$peer@$version\`, the newest release in the peer range \`$range\`: $RUN_URL"
+                fi
+                ;;
+              *)
+                echo "::warning::$name finished as '${conclusion:-<missing>}', leaving its issue alone"
+                continue
+                ;;
+            esac
+            scripts/upstream-issue.sh "$status" "Upstream latest: $name" "$peer@$version" "$body" || failed=1
+          done < <(jq -c '.[]' <<<"$MATRIX")
+          exit "$failed"
 
   # A release outside a peer range is one users can install but we never test,
   # and package managers warn about the peer mismatch.
@@ -151,7 +208,7 @@ jobs:
           for peer in $(node -p "Object.keys(require('./package.json').peerDependencies).join(' ')"); do
             range=$(PEER="$peer" node -p "require('./package.json').peerDependencies[process.env.PEER]")
             latest=$(npm view "$peer" version)
-            if ! pnpm --silent dlx semver@7 -r "$range" "$latest" >/dev/null; then
+            if ! pnpm --silent dlx semver@7.8.6 -r "$range" "$latest" >/dev/null; then
               echo "::warning::$peer $latest is outside the peer range $range"
               outside+="$peer@$latest (peer range $range)"$'\n'
             fi
