@@ -25,7 +25,7 @@ import type OpenAI from 'openai';
 
 import type { Client } from '../../client.js';
 import { type ApiPromiseLike, instrumentApiPromise } from '../_common/api-promise.js';
-import type { AdapterCallOptions } from '../_common/metadata.js';
+import { type AdapterCallOptions, callerAttributesFromOptions } from '../_common/metadata.js';
 import { providerOfHost } from '../_common/provider.js';
 import { serverOf } from '../_common/request.js';
 
@@ -104,6 +104,7 @@ function buildEmbeddingSeed(
     encodingFormat: params.encoding_format,
     ...server,
     contentCapture: options.contentCapture,
+    ...callerAttributesFromOptions(options),
     tags: options.tags,
     metadata: options.metadata,
   };

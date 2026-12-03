@@ -51,6 +51,8 @@ export class WorkflowInvocationRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   /** Records the workflow's input when it is only known after the span started. Replaces `seed.input`. */
@@ -87,6 +89,7 @@ export class WorkflowInvocationRecorder extends RecorderBase {
         mode,
       );
     }
+    this.applyCallerAttributes();
 
     this.recordExceptionIfAny(this.callError, mode);
     // Named by its class, as the OpenAI Agents workflow span is: a workflow makes no call of its own.
@@ -103,6 +106,7 @@ export class WorkflowInvocationRecorder extends RecorderBase {
       userId: this.seed.userId,
       errorType: classified.errorType,
       errorCategory: classified.errorCategory,
+      metricAttributes: this.callerMetricLabels(mode),
     });
 
     this.span.end(new Date(completedAtMs));

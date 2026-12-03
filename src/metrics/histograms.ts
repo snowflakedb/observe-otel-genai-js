@@ -58,7 +58,12 @@ import {
   WORKFLOW_DURATION_BUCKETS_SECONDS,
 } from '../semconv.js';
 
-export interface OperationLabels {
+/** The caller's own labels, added to every data point after the library's. */
+interface CallerLabels {
+  metricAttributes?: Attributes;
+}
+
+export interface OperationLabels extends CallerLabels {
   operationName: string;
   providerName: string;
   requestModel: string;
@@ -73,7 +78,7 @@ export interface DurationLabels extends OperationLabels {
 }
 
 /** A workflow has no provider, model or agent of its own, so it has none of those labels. */
-export interface WorkflowDurationLabels {
+export interface WorkflowDurationLabels extends CallerLabels {
   /** Left off when unset. */
   workflowName?: string;
   conversationId?: string;
@@ -82,7 +87,7 @@ export interface WorkflowDurationLabels {
   errorCategory: string;
 }
 
-export interface ToolDurationLabels {
+export interface ToolDurationLabels extends CallerLabels {
   providerName: string;
   requestModel: string;
   toolName: string;
@@ -140,8 +145,9 @@ export class GenAIMetrics {
       [ATTR_PROVIDER_NAME]: labels.providerName,
       [ATTR_REQUEST_MODEL]: labels.requestModel,
       [ATTR_AGENT_NAME]: labels.agentName,
-      ...errorAttributes(labels),
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
+      ...errorAttributes(labels),
     });
   }
 
@@ -155,8 +161,9 @@ export class GenAIMetrics {
     const labels = trimmed(given);
     this.invokeWorkflowDuration.record(durationSeconds, {
       ...(labels.workflowName ? { [ATTR_WORKFLOW_NAME]: labels.workflowName } : {}),
-      ...errorAttributes(labels),
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
+      ...errorAttributes(labels),
     });
   }
 
@@ -173,8 +180,9 @@ export class GenAIMetrics {
       [ATTR_REQUEST_MODEL]: labels.requestModel,
       [ATTR_TOOL_NAME]: labels.toolName,
       [ATTR_AGENT_NAME]: labels.agentName,
-      ...errorAttributes(labels),
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
+      ...errorAttributes(labels),
     });
   }
 
@@ -186,8 +194,9 @@ export class GenAIMetrics {
       [ATTR_PROVIDER_NAME]: labels.providerName,
       [ATTR_REQUEST_MODEL]: labels.requestModel,
       [ATTR_AGENT_NAME]: labels.agentName,
-      [METRIC_ATTR_TOKEN_TYPE]: type,
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
+      [METRIC_ATTR_TOKEN_TYPE]: type,
     });
   }
 
@@ -200,6 +209,7 @@ export class GenAIMetrics {
       [ATTR_REQUEST_MODEL]: labels.requestModel,
       [ATTR_AGENT_NAME]: labels.agentName,
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
     });
   }
 
@@ -211,6 +221,7 @@ export class GenAIMetrics {
       [ATTR_REQUEST_MODEL]: labels.requestModel,
       [ATTR_AGENT_NAME]: labels.agentName,
       ...this.optionalAttributes(labels),
+      ...labels.metricAttributes,
     });
   }
 
