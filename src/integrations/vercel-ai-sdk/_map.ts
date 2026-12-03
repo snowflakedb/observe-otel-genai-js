@@ -265,12 +265,13 @@ export interface AiObjectStepEndEvent {
 
 /**
  * Converts AI SDK `ModelMessage[]` (step input) to observe-otel-genai `Message[]`.
- * System messages are skipped — they ride on the generation seed's `systemPrompt`.
+ * System messages in the list (allowed with `allowSystemInMessages`) are part
+ * of the chat history, so they are kept; `instructions` / `system` arrive apart
+ * from the list and ride on the seed's `systemPrompt`.
  */
 export function mapModelMessages(messages: AiModelMessage[]): Message[] {
   const result: Message[] = [];
   for (const msg of messages) {
-    if (msg.role === 'system') continue;
     const role = normalizeRole(msg.role);
     if (typeof msg.content === 'string') {
       result.push({ role, parts: [textPart(msg.content)] });
@@ -286,9 +287,9 @@ export function mapModelMessages(messages: AiModelMessage[]): Message[] {
 /**
  * Maps AI SDK `ModelMessage[]` (the `streamText` / `generateText` input shape)
  * to observe-otel-genai `Message[]`, suitable for `AgentInvocationStart.input` /
- * `gen_ai.input.messages` on an `invoke_agent` span. System messages are
- * skipped — they belong on the agent/generation `systemPrompt`, not
- * `input.messages`, per the GenAI semantic conventions.
+ * `gen_ai.input.messages` on an `invoke_agent` span. System messages in the
+ * list are kept: the GenAI semantic conventions put instructions that are part
+ * of the chat history in `input.messages`, not `system_instructions`.
  */
 export function toAgentInputMessages(messages: ModelMessage[]): Message[] {
   return mapModelMessages(messages as unknown as AiModelMessage[]);

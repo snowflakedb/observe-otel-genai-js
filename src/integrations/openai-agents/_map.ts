@@ -84,7 +84,7 @@ export function responseInstructions(
 }
 
 /** The text parts of `messages`, one entry per part, for use as system instructions. */
-export function systemTexts(messages: readonly Message[]): string[] | undefined {
+function systemTexts(messages: readonly Message[]): string[] | undefined {
   const texts = messages.flatMap((m) =>
     m.parts.flatMap((p) => (p.kind === 'text' && p.text ? [p.text] : [])),
   );

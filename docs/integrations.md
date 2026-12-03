@@ -216,7 +216,7 @@ for await (const chunk of stream.textStream) {
 
 Each wrapper emits one `chat`, `generate_content` or `embeddings` span with the model, request parameters, usage, finish reason and response id. `wrapStreamText` also records time to first token.
 
-`wrapGenerateText` and `wrapStreamText` also record the system prompt (`instructions` or `system`, one part per system message), the input messages (`prompt` or `messages`) and the final reply, and follow the AI SDK's `telemetry.recordInputs` / `recordOutputs`. The final reply is the last step's model output, so a call that stops on a tool step records the tool call, not the tool's result.
+`wrapGenerateText` and `wrapStreamText` also record the system prompt (`instructions` or `system`, one part per system message), the input messages (`prompt` or `messages`, system messages included when `allowSystemInMessages` lets them in) and the final reply, and follow the AI SDK's `telemetry.recordInputs` / `recordOutputs`. The final reply is the last step's model output, so a call that stops on a tool step records the tool call, not the tool's result.
 
 Limits: `wrapGenerateObject` records no messages, and wrappers emit no `invoke_agent` or `execute_tool` spans.
 
@@ -393,7 +393,7 @@ The workflow attributes are listed in [semconv-mapping.md](semconv-mapping.md#op
 
 ### Agent input and output
 
-When content capture is on, `invoke_agent` spans carry the input and instructions of the agent's first model call and the output of its last. The instructions go to `gen_ai.system_instructions` on the `invoke_agent` span, and on the AI SDK path also on the `chat` span. On the Chat Completions path they come from the request's system messages, which stay out of the agent span's `gen_ai.input.messages`.
+When content capture is on, `invoke_agent` spans carry the input and instructions of the agent's first model call and the output of its last. On the Responses and AI SDK paths, the instructions go to `gen_ai.system_instructions` on the `invoke_agent` span, and on the AI SDK path also on the `chat` span. The Chat Completions path sends them as a system message in the request, where they can't be told apart from other system messages, so they stay in the agent span's `gen_ai.input.messages`.
 
 With the SDK's `traceIncludeSensitiveData: false`, AI SDK `chat` spans carry no messages or token counts, and agent spans on the AI SDK and Chat Completions paths carry no messages, whatever the content capture mode. The default Responses path still reports its input and output, so agent spans there keep their messages.
 

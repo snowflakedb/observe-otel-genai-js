@@ -1086,7 +1086,7 @@ describe('GenAIOtelTracingProcessor', () => {
     ]);
   });
 
-  it('records the agent instructions from a Chat Completions model call, apart from its input', async () => {
+  it('keeps the system messages of a Chat Completions model call in the agent input', async () => {
     const trace = makeTrace();
     await processor.onTraceStart(trace);
     const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' });
@@ -1111,10 +1111,11 @@ describe('GenAIOtelTracingProcessor', () => {
     await processor.onTraceEnd(trace);
 
     const agentSpan = only(agentSpans());
-    expect(JSON.parse(String(agentSpan.attributes['gen_ai.system_instructions']))).toEqual([
-      { type: 'text', content: 'Be brief.' },
+    expect(agentSpan.attributes['gen_ai.system_instructions']).toBeUndefined();
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.input.messages']))).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'Be brief.' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
     ]);
-    expect(String(agentSpan.attributes['gen_ai.input.messages'])).not.toContain('Be brief.');
   });
 
   it('keeps the agent input and output when the run is cut off before the agent ends', async () => {

@@ -1357,6 +1357,33 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
     }
   });
 
+  it('keeps system messages in the messages list as input on the agent and chat spans', async () => {
+    await generateText({
+      model: new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: 'ok' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      allowSystemInMessages: true,
+      messages: [
+        { role: 'system', content: 'be terse' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    const expected = [
+      { role: 'system', parts: [{ type: 'text', content: 'be terse' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ];
+    for (const span of [oneByName(h, 'invoke_agent'), oneByName(h, 'chat')]) {
+      expect(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
+      expect(JSON.parse(String(span?.attributes[ATTR_INPUT_MESSAGES]))).toEqual(expected);
+    }
+  });
+
   it('records the tool definitions each model call is sent', async () => {
     await runToolLoop();
     const chats = byName(h, 'chat');

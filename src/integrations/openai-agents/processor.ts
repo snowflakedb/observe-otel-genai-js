@@ -87,7 +87,6 @@ import {
   mapGenerationUsage,
   mapResponseInput,
   responseInstructions,
-  systemTexts,
 } from './_map.js';
 import {
   type SdkAgentSpanData,
@@ -832,12 +831,12 @@ function setToolResult(recorder: ToolExecutionRecorder, span: SdkSpan): void {
 /** A `generation` span from `OpenAIChatCompletionsModel`: the request messages and the raw completion. */
 function noteChatCompletionsCall(agent: AgentState | undefined, data: SdkGenerationSpanData): void {
   const completion = data.output?.[0] as { choices?: Array<{ message?: OAMessage }> } | undefined;
-  const input = mapOpenAIInput(data.input);
+  // The agent's instructions arrive here as a system message in the history, where
+  // they can't be told apart from other system messages, so they stay in the input.
   noteModelCall(
     agent,
-    input.filter((m) => m.role !== 'system'),
+    mapOpenAIInput(data.input),
     mapOpenAIOutputMessage(completion?.choices?.[0]?.message),
-    systemTexts(input.filter((m) => m.role === 'system')),
   );
 }
 
@@ -846,7 +845,7 @@ function noteModelCall(
   agent: AgentState | undefined,
   input: Message[],
   output: Message[],
-  systemPrompt: string[] | undefined,
+  systemPrompt?: string[],
 ): void {
   if (!agent) return;
   if (!agent.input && input.length > 0) agent.input = input;
