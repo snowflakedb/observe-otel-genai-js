@@ -24,6 +24,17 @@ Every span attribute, event, and metric this library emits, and when each is set
 | `genai.generation.id` | string | generation spans; generated when the caller does not supply one |
 | `genai.parent_generation_ids` | string[] | generation and `invoke_agent` spans, when `parentGenerationIds` is set. Span links are also added (see [Span links](#span-links)). |
 
+### Caller attributes
+
+Values of your own, such as a tenant, a feature, or an experiment arm, go in `attributes` and `metricAttributes`. Every start call (`startGeneration`, `startStreamingGeneration`, `startEmbedding`, `startToolExecution`, `startRetrieval`, `invokeAgent`, `invokeWorkflow`, `createAgent`) takes both, and so does each integration: `deriveOptions` or the wrapper options for the Vercel AI SDK, `withMetadata` for OpenAI and Anthropic, and the handler or `wrapQuery` options for LangChain and the Claude Agent SDK. An integration puts them on every span and metric it records for the call, its `execute_tool` spans included.
+
+- `attributes` are written on the span, after the library's own attributes, so a key here wins over the library's value for it. A recorder's `setAttributes(...)` works the same way. They are never metric attributes.
+- `metricAttributes` are added to every data point the operation records (see [Metrics](#metrics)), and a recorder's `setMetricAttributes(...)` adds more. They are never written on the span.
+
+Keys are written as given, with no prefix. Use a semantic-convention key where one exists (`user.id`, `gen_ai.conversation.id`) and a namespace of your own otherwise (`acme.tenant.id`). Values that hold for the whole process, such as a deployment or a region, belong on the OpenTelemetry resource instead. Neither is handed down to spans started inside. Under `allow_list` only keys on the list are kept, of both; see [content-retention.md](content-retention.md).
+
+The `tags` and `metadata` fields that the start calls and integrations also accept are deprecated, and are not written anywhere.
+
 ### Identity resolution
 
 The agent name, conversation id, conversation title, and user id each take the first value set by: the span's own value, then the enclosing scope (a `withX(...)` helper, or the span it runs under), then the `Client` config. An `invoke_agent` span that none of these names takes its `fallbackAgentName`, which each integration sets to its own name. Spans inside it take the same name; another agent inside it does not. The agent version comes only with the agent name it belongs to. The full rules, and where each integration reads these values, are in [Identity](integrations.md#identity).
@@ -213,8 +224,9 @@ Attributes on each data point:
 | `gen_ai.token.type` | `token.usage`: `input`, `output`, `cache_read`, `cache_write`, or `reasoning` |
 | `gen_ai.conversation.id` | opt-in, see below |
 | `user.id` | opt-in, see below |
+| the caller's `metricAttributes` | every metric of the operation (see [Caller attributes](#caller-attributes)) |
 
-The always-present attributes are written as empty strings when unknown. `error.type` and `error.category` are set only when the operation failed, as the GenAI conventions ask; a successful data point has neither. String values are trimmed, as they are on spans. Only `input` and `output` are well-known `gen_ai.token.type` values in the spec; the others are library extensions.
+The always-present attributes are written as empty strings when unknown. `error.type` and `error.category` are set only when the operation failed, as the GenAI conventions ask; a successful data point has neither. String values are trimmed, as they are on spans. A key in the caller's `metricAttributes` wins over the library's value for it, except `error.type`, `error.category`, and `gen_ai.token.type`. Each distinct value adds a time series, so keep them low cardinality. Only `input` and `output` are well-known `gen_ai.token.type` values in the spec; the others are library extensions.
 
 `gen_ai.conversation.id` and `user.id` are off by default, because each adds one time series per conversation or per user. Turn them on with `new Client({ metricAttributes: { conversationId: true, userId: true } })` (either one alone works). They are then added to every data point whose span has a value that is not blank: generation, `embeddings`, `invoke_agent`, `invoke_workflow`, `execute_tool`, and `retrieval`. `create_agent` data points can carry the user id, but never the conversation id.
 

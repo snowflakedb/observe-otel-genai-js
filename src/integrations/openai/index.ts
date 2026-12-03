@@ -36,7 +36,11 @@ import type { Client } from '../../client.js';
 import { ValidationError } from '../../errors.js';
 import { type ApiPromiseLike, isApiPromiseLike } from '../_common/api-promise.js';
 import { isInstrumented } from '../_common/instrumented.js';
-import { type AdapterCallOptions, createMetadataAccessor } from '../_common/metadata.js';
+import {
+  type AdapterCallOptions,
+  createMetadataAccessor,
+  mergeCallOptions,
+} from '../_common/metadata.js';
 import { instrumentChatCompletionApiPromise, runChatCompletion } from './_chat.js';
 import { instrumentEmbeddingApiPromise, runEmbedding } from './_embeddings.js';
 import { instrumentResponseApiPromise } from './_responses.js';
@@ -240,7 +244,7 @@ export function patchChatCompletionsCreate(
       const params = args[0] as ChatCompletionsCreateParams;
       const rest = args.slice(1);
       // Instrumentation-level defaults, overridable per call via withMetadata().
-      const options = { ...defaults, ...readMetadata(params) };
+      const options = mergeCallOptions(defaults, readMetadata(params));
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
@@ -267,7 +271,7 @@ export function patchResponsesCreate(
     function patchedCreate(this: unknown, ...args: unknown[]): unknown {
       const params = args[0] as ResponseCreateParams;
       const rest = args.slice(1);
-      const options = { ...defaults, ...readMetadata(params) };
+      const options = mergeCallOptions(defaults, readMetadata(params));
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
@@ -290,7 +294,7 @@ export function patchEmbeddingsCreate(
     function patchedCreate(this: unknown, ...args: unknown[]): unknown {
       const params = args[0] as EmbeddingCreateParams;
       const rest = args.slice(1);
-      const options = { ...defaults, ...readMetadata(params) };
+      const options = mergeCallOptions(defaults, readMetadata(params));
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>

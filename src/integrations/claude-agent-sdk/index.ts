@@ -55,7 +55,7 @@ import {
 } from '../../semconv.js';
 import { usageAttributes } from '../../spans/attributes.js';
 import { blockToParts } from '../_common/anthropic-blocks.js';
-import type { AdapterCallOptions } from '../_common/metadata.js';
+import { type AdapterCallOptions, callerAttributesFromOptions } from '../_common/metadata.js';
 import { providerOfHost } from '../_common/provider.js';
 import { serverOf } from '../_common/request.js';
 import { isTracedQuery, markTraced } from './traced-queries.js';
@@ -757,6 +757,7 @@ class AgentRun {
         requestProvider: this.provider,
         requestModel: thread.call?.model,
         ...this.identity(thread.subagentName),
+        ...callerAttributesFromOptions(this.config),
         contentCapture: this.config.contentCapture,
         startedAt,
       }),
@@ -843,6 +844,7 @@ class AgentRun {
     return {
       ...this.identity(subagentName),
       contentCapture: this.config.contentCapture,
+      ...callerAttributesFromOptions(this.config),
       tags: this.config.tags,
       metadata: this.config.metadata,
     };

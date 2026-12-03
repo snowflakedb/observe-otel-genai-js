@@ -16,11 +16,12 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
+import type { CallerAttributes } from './attributes.js';
 
 /**
  * Seed fields used when execute_tool recording starts.
  */
-export interface ToolExecutionStart {
+export interface ToolExecutionStart extends CallerAttributes {
   toolName: string;
   toolCallId?: string;
   /** e.g. `"function"`, `"computer_use"`. */

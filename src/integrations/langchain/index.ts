@@ -54,6 +54,7 @@ import type { ChainValues } from '@langchain/core/utils/types';
 
 import type { Client } from '../../client.js';
 import type { ContentCaptureMode } from '../../content/capture.js';
+import type { CallerAttributes } from '../../models/attributes.js';
 import type { ToolDefinition } from '../../models/generation.js';
 import {
   type Message,
@@ -70,6 +71,7 @@ import type { GenerationRecorder } from '../../recorders/generation.js';
 import type { RetrievalRecorder } from '../../recorders/retrieval.js';
 import type { ToolExecutionRecorder } from '../../recorders/tool.js';
 import type { WorkflowInvocationRecorder } from '../../recorders/workflow.js';
+import { callerAttributesFromOptions } from '../_common/metadata.js';
 import { matchProvider, providerOfHost } from '../_common/provider.js';
 import { serverOf } from '../_common/request.js';
 import { toolDefinitions } from '../_common/tool-definitions.js';
@@ -80,12 +82,18 @@ import {
   graphIdentity,
 } from './_graph.js';
 
-export interface GenAIOtelCallbackHandlerOptions {
+/**
+ * `attributes` and `metricAttributes` go on every span and metric the handler
+ * records: chains, chat models, tools and retrievers.
+ */
+export interface GenAIOtelCallbackHandlerOptions extends CallerAttributes {
   client: Client;
   turnIndex?: number;
   turnRole?: string;
   contentCapture?: ContentCaptureMode;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
   /**
    * When `true` (default), every top-level chain, and every named LangGraph
@@ -255,6 +263,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
       turnIndex: this.defaults.turnIndex,
       turnRole: this.defaults.turnRole,
       contentCapture: this.defaults.contentCapture,
+      ...callerAttributesFromOptions(this.defaults),
       tools,
       tags: this.defaults.tags,
       metadata: this.defaults.metadata,
@@ -320,6 +329,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
         toolName: nonEmpty(runName) ?? toolNameFromSerialized(tool),
         ...this.runIdentity(metadata),
         contentCapture: this.defaults.contentCapture,
+        ...callerAttributesFromOptions(this.defaults),
       }),
     );
     rec.setResult({ arguments: input });
@@ -379,6 +389,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
       input: chainInputToMessages(inputs),
       ...this.runIdentity(metadata),
       contentCapture: this.defaults.contentCapture,
+      ...callerAttributesFromOptions(this.defaults),
     };
     const rec = this.nested(parentRunId, () =>
       kind === 'workflow'
@@ -433,6 +444,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
         queryText: typeof query === 'string' && query.length > 0 ? query : undefined,
         ...this.runIdentity(metadata),
         contentCapture: this.defaults.contentCapture,
+        ...callerAttributesFromOptions(this.defaults),
         tags: this.defaults.tags,
         metadata: this.defaults.metadata,
       }),

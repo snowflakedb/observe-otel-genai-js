@@ -84,7 +84,12 @@ export interface ClientConfig {
   agentVersion?: string;
   /** Default `user.id` when not provided per call or via context. */
   userId?: string;
-  /** Tags merged into every `GenerationStart.tags`. Per-call wins on conflict. */
+  /**
+   * Tags merged into every `GenerationStart.tags`. Per-call wins on conflict.
+   *
+   * @deprecated Not written to spans or metrics. Put process-wide values on the
+   * OpenTelemetry resource, and per-call ones in `attributes`.
+   */
   tags?: Record<string, string>;
 
   /**

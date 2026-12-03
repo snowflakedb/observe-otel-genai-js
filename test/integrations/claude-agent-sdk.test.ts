@@ -632,6 +632,37 @@ describe('Claude Agent SDK adapter: model calls', () => {
     }
   });
 
+  it('puts the run attributes on every span and its metric attributes on every metric', async () => {
+    const h = harness();
+    await run(
+      h,
+      [
+        init(),
+        assistant('msg_1', [toolUse('tu_1', 'Read'), delegate('task_1', 'helper')]),
+        assistant('msg_s1', [text('sub')], { parent: 'task_1' }),
+        toolResult('tu_1', 'body'),
+        toolResult('task_1', 'report'),
+        result(),
+      ],
+      { attributes: { 'acme.tenant.id': 't-1' }, metricAttributes: { 'acme.tier': 'pro' } },
+    );
+
+    const spans = h.spans.getFinishedSpans();
+    expect(spans.some((s) => s.name === 'execute_tool Read')).toBe(true);
+    for (const span of spans) {
+      expect(attr(span, 'acme.tenant.id'), span.name).toBe('t-1');
+    }
+    for (const rm of await h.collectMetrics()) {
+      for (const sm of rm.scopeMetrics) {
+        for (const metric of sm.metrics) {
+          for (const point of metric.dataPoints) {
+            expect(point.attributes['acme.tier'], metric.descriptor.name).toBe('pro');
+          }
+        }
+      }
+    }
+  });
+
   it('ranks the session id below the enclosing scope', async () => {
     const h = harness();
     await withConversationId('scoped', () =>

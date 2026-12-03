@@ -32,6 +32,7 @@
 import type { Attributes, Span } from '@opentelemetry/api';
 import { SpanStatusCode, context, trace } from '@opentelemetry/api';
 import type { ResolvedClientConfig } from '../config.js';
+import { CONTENT_ALLOW_LIST } from '../content/allow-list.js';
 import {
   type ContentCapture,
   type ContentCaptureMode,
@@ -89,6 +90,10 @@ export abstract class RecorderBase {
   private endedAtMsOverride?: number;
   /** Caller-supplied `error.type`; see {@link setErrorType}. */
   private errorTypeOverride?: string;
+  /** See {@link setAttributes}. */
+  private readonly callerAttributes: Attributes = {};
+  /** See {@link setMetricAttributes}. */
+  private readonly callerMetricAttributes: Attributes = {};
 
   constructor(
     host: RecorderHostContext,
@@ -173,9 +178,24 @@ export abstract class RecorderBase {
     this.callError = err;
   }
 
-  /** Sets extra span attributes, for values the recorder has no field for. */
-  setAttributes(attrs: Attributes): void {
+  /**
+   * Sets span attributes of the caller's own, for values the recorder has no
+   * field for. Written now, and again when the span ends after the library's
+   * own attributes, so a key here wins over the library's value for it.
+   */
+  setAttributes(attrs: Attributes | undefined): void {
+    if (!attrs) return;
+    Object.assign(this.callerAttributes, attrs);
     this.span.setAttributes(attrs);
+  }
+
+  /**
+   * Adds labels of the caller's own to every metric data point this operation
+   * records. Each distinct value adds a time series, so keep them low cardinality.
+   */
+  setMetricAttributes(attrs: Attributes | undefined): void {
+    if (!attrs) return;
+    Object.assign(this.callerMetricAttributes, attrs);
   }
 
   /** Returns the local validation/enqueue error after end(), if any. */
@@ -218,6 +238,22 @@ export abstract class RecorderBase {
   // ---------------------------------------------------------------------------
   // Shared helpers
   // ---------------------------------------------------------------------------
+
+  /** Writes the caller's attributes again, over the library's own; see {@link setAttributes}. */
+  protected applyCallerAttributes(): void {
+    this.span.setAttributes(this.callerAttributes);
+  }
+
+  /**
+   * The caller's metric labels; see {@link setMetricAttributes}. Under
+   * `allow_list` only allowlisted keys are kept, as on the span.
+   */
+  protected callerMetricLabels(mode: ContentCaptureMode): Attributes {
+    if (mode !== 'allow_list') return { ...this.callerMetricAttributes };
+    return Object.fromEntries(
+      Object.entries(this.callerMetricAttributes).filter(([key]) => CONTENT_ALLOW_LIST.has(key)),
+    );
+  }
 
   protected resolveContentCapture(): { mode: ContentCaptureMode; config: ContentCapture } {
     const mode = resolveContentCaptureMode(

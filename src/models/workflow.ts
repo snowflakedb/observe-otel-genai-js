@@ -16,6 +16,7 @@
  */
 
 import type { ContentCaptureMode } from '../content/capture.js';
+import type { CallerAttributes } from './attributes.js';
 import type { Message } from './message.js';
 
 /**
@@ -23,7 +24,7 @@ import type { Message } from './message.js';
  * sequence of steps (model calls, tools, agents) and decides nothing on its own,
  * so it has no agent name.
  */
-export interface WorkflowInvocationStart {
+export interface WorkflowInvocationStart extends CallerAttributes {
   /** Emitted as `gen_ai.workflow.name` and in the span name. */
   workflowName?: string;
   /**

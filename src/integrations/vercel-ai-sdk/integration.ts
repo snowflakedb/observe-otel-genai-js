@@ -47,6 +47,7 @@ import type { SystemPrompt } from '../../models/generation.js';
 import { type Message, assistantTextMessage } from '../../models/message.js';
 import type { AgentInvocationRecorder } from '../../recorders/agent.js';
 import { OP_CHAT, OP_GENERATE_CONTENT, type OperationName } from '../../semconv.js';
+import { callerAttributesFromOptions } from '../_common/metadata.js';
 import { toolDefinitions } from '../_common/tool-definitions.js';
 import {
   type AiAbortEvent,
@@ -240,6 +241,7 @@ class GenaiTelemetry {
         userId: options.userId,
         requestProvider: event.provider ? normalizeAiSdkProviderName(event.provider) : undefined,
         requestModel: event.modelId,
+        ...callerAttributesFromOptions(options),
         tags: options.tags,
         metadata: options.metadata,
         parentGenerationIds: options.parentGenerationIds,
@@ -335,6 +337,7 @@ class GenaiTelemetry {
       this.client.startToolExecution({
         toolName: event.toolCall.toolName,
         toolCallId: event.toolCall.toolCallId,
+        ...callerAttributesFromOptions(op.options),
       }),
     );
     if (this.recordInputs(event)) rec.setResult({ arguments: event.toolCall.input });
@@ -516,6 +519,7 @@ class GenaiTelemetry {
       ...identityFields(op.options),
       startedAt: this.client.now(),
       systemPrompt: extra.systemPrompt,
+      ...callerAttributesFromOptions(op.options),
       tags: op.options.tags,
       metadata: op.options.metadata,
       parentGenerationIds: op.options.parentGenerationIds,
@@ -535,6 +539,7 @@ class GenaiTelemetry {
       this.client.startEmbedding({
         model: modelRefFromAi(call.event),
         ...identityFields(op.options),
+        ...callerAttributesFromOptions(op.options),
         tags: op.options.tags,
         metadata: op.options.metadata,
         startedAt: call.startedAt,
@@ -575,6 +580,7 @@ class GenaiTelemetry {
             requestProvider: event.model?.provider
               ? normalizeAiSdkProviderName(event.model.provider)
               : undefined,
+            ...callerAttributesFromOptions(op.options),
           }),
         );
         if (this.recordInputs(event)) rec.setResult({ arguments: tc.input });
