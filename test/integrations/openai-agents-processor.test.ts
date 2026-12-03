@@ -691,6 +691,62 @@ describe('GenAIOtelTracingProcessor', () => {
     expect(workflow.status.code).toBe(SpanStatusCode.ERROR);
   });
 
+  describe('a run whose trace the SDK ends before run() rejects', () => {
+    // From @openai/agents 0.23 the SDK ends a failed run's trace, then rejects.
+    const failedTask = (traceId: string) =>
+      makeSpan(
+        traceId,
+        { type: 'task', name: 'run' },
+        { error: { message: 'Error in agent run', data: {} } },
+      );
+    const startRun = async (name: string, streaming = false) => {
+      const trace = makeTrace({ name });
+      const token = processor.beginRun(streaming);
+      await otelContext.with(otelContext.active().setValue(RUN_TOKEN_KEY, token), () =>
+        processor.onTraceStart(trace),
+      );
+      return { trace, token };
+    };
+
+    it('names the error the run rejects with on the workflow span', async () => {
+      class AuthenticationError extends Error {}
+      const { trace, token } = await startRun('failed-run');
+      await runSpan(processor, failedTask(trace.traceId));
+      await processor.onTraceEnd(trace);
+      expect(spansWithOp(OP_INVOKE_WORKFLOW)).toHaveLength(0);
+
+      await processor.onRunError(token, new AuthenticationError('401 bad key'));
+
+      const workflow = only(spansWithOp(OP_INVOKE_WORKFLOW));
+      expect(workflow.attributes[ATTR_ERROR_TYPE]).toBe('AuthenticationError');
+      expect(workflow.status.code).toBe(SpanStatusCode.ERROR);
+      expect(only(await workflowPoints()).attributes[ATTR_ERROR_TYPE]).toBe('AuthenticationError');
+    });
+
+    it('ends the workflow span when the run resolves instead', async () => {
+      const { trace, token } = await startRun('recovered-run');
+      await runSpan(processor, failedTask(trace.traceId));
+      await processor.onTraceEnd(trace);
+
+      processor.setRunResult(token, {});
+
+      await vi.waitFor(() => expect(spansWithOp(OP_INVOKE_WORKFLOW)).toHaveLength(1));
+    });
+
+    it('does not wait on a nested run that has not settled', async () => {
+      // Only the run that opened the trace closes it on rejection.
+      const { trace } = await startRun('outer-run', true);
+      const nested = processor.beginRun(false);
+      await otelContext.with(otelContext.active().setValue(RUN_TOKEN_KEY, nested), () =>
+        runSpan(processor, makeSpan(trace.traceId, { type: 'agent', name: 'helper' })),
+      );
+      await runSpan(processor, failedTask(trace.traceId));
+      await processor.onTraceEnd(trace);
+
+      expect(spansWithOp(OP_INVOKE_WORKFLOW)).toHaveLength(1);
+    });
+  });
+
   it('does not fail the workflow when only a nested streamed run fails', async () => {
     // An agent used as a tool runs as a nested run in the outer run's trace; the outer run recovers.
     const trace = makeTrace({ name: 'outer-run' });

@@ -184,6 +184,12 @@ interface TraceRecord {
   readonly runTokens: Set<object>;
   /** Error of a top-level span in a run-owned trace. */
   error?: unknown;
+  /**
+   * The SDK ended the trace while the failed `run()` call that owns it was still
+   * pending. The workflow span stays open until the run settles, so it can take the
+   * error `run()` rejects with, which names the class where the SDK's record does not.
+   */
+  endDeferred?: boolean;
 }
 
 interface ClosedTrace {
@@ -199,6 +205,8 @@ interface RunState {
   /** The agent passed to `run()`, which names a workflow given no name of its own. */
   readonly startingAgent?: string;
   readonly traceIds: Set<string>;
+  /** Set once `run()` has resolved or rejected. */
+  settled?: boolean;
   /** A streamed run's result, until its trace closes. Its `error` is set before then. */
   result?: { readonly error?: unknown };
 }
@@ -236,7 +244,31 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
   }
 
   async onTraceEnd(trace: SdkTrace): Promise<void> {
-    await this.safely('onTraceEnd', () => this.closeTrace(trace.traceId));
+    await this.safely('onTraceEnd', async () => {
+      const record = this.traces.get(trace.traceId);
+      // From `@openai/agents` 0.23 the SDK ends a failed run's trace before `run()`
+      // rejects. The rejection carries the error's class; the SDK's record does not.
+      if (record && this.awaitsRunError(record)) {
+        record.endDeferred = true;
+        return;
+      }
+      await this.closeTrace(trace.traceId);
+    });
+  }
+
+  /**
+   * Whether the failed, non-streaming `run()` that opened `trace` has yet to settle.
+   * Only that run closes the trace when it rejects, so a nested run, such as an
+   * agent used as a tool, is not waited for.
+   */
+  private awaitsRunError(trace: TraceRecord): boolean {
+    if (!trace.ownedByRun || trace.error == null) return false;
+    const traceId = trace.sdkTrace.traceId;
+    for (const token of trace.runTokens) {
+      const run = this.runs.get(token);
+      if (run?.traceIds.has(traceId) && !run.streaming && !run.settled) return true;
+    }
+    return false;
   }
 
   async onSpanStart(span: SdkSpan): Promise<void> {
@@ -392,22 +424,36 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     return token;
   }
 
-  /** Keeps a streamed run's result, so its trace closes with the run's error object. */
+  /**
+   * Keeps a streamed run's result, so its trace closes with the run's error object.
+   * Also closes a trace the SDK ended while it recorded an error the run recovered
+   * from, which no rejection will close.
+   */
   setRunResult(token: object, result: unknown): void {
     const run = this.runs.get(token);
-    if (run?.streaming) run.result = result as RunState['result'];
+    if (!run) return;
+    run.settled = true;
+    if (run.streaming) run.result = result as RunState['result'];
+    for (const traceId of run.traceIds) {
+      if (this.traces.get(traceId)?.endDeferred) {
+        void this.safely('closeTrace', () => this.closeTrace(traceId));
+      }
+    }
   }
 
   /**
-   * Closes the traces a rejected run opened, since the SDK skips `trace.end()` on
-   * rejection. A run inside someone else's trace (a `withTrace` block, or an agent
-   * used as a tool) closes nothing: the caller may recover.
+   * Closes the traces a rejected run opened, with the error it rejected with. Before
+   * `@openai/agents` 0.23 the SDK skips `trace.end()` on rejection; from 0.23 it ends
+   * the trace first, and {@link onTraceEnd} leaves it for this. A run inside someone
+   * else's trace (a `withTrace` block, or an agent used as a tool) closes nothing:
+   * the caller may recover.
    */
   async onRunError(token: object, error: unknown): Promise<void> {
     await this.safely('onRunError', async () => {
-      for (const traceId of this.runs.get(token)?.traceIds ?? []) {
-        await this.closeTrace(traceId, error);
-      }
+      const run = this.runs.get(token);
+      if (!run) return;
+      run.settled = true;
+      for (const traceId of run.traceIds) await this.closeTrace(traceId, error);
     });
   }
 
