@@ -38,6 +38,7 @@ import { type ApiPromiseLike, isApiPromiseLike } from '../_common/api-promise.js
 import { isInstrumented } from '../_common/instrumented.js';
 import {
   type AdapterCallOptions,
+  agentRunAttributesFromContext,
   createMetadataAccessor,
   mergeCallOptions,
 } from '../_common/metadata.js';
@@ -55,6 +56,18 @@ export const withMetadata = accessor.withMetadata;
 const readMetadata = accessor.readMetadata;
 const stripMetadata = accessor.stripMetadata;
 const resolveParams = accessor.resolveParams;
+
+/**
+ * The options for one call: `defaults`, then the attributes of the agent run
+ * making the call (see `withAgentRunAttributes`), then the call's own
+ * {@link withMetadata}.
+ */
+function callOptions(defaults: OpenAIAdapterOptions, params: unknown): OpenAIAdapterOptions {
+  return mergeCallOptions(
+    mergeCallOptions(defaults, agentRunAttributesFromContext()),
+    readMetadata(params),
+  );
+}
 
 // -----------------------------------------------------------------------------
 // chat.completions.create (core and message mapping live in ./_chat.ts)
@@ -161,7 +174,7 @@ function wrapCompletions(client: Client, openai: OpenAI, completions: unknown) {
         return (params: ChatCompletionsCreateParams, ...rest: unknown[]) => {
           const create = openai.chat.completions.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.chat.completions, params, ...rest);
-          const options = readMetadata(params);
+          const options = callOptions({}, params);
           stripMetadata(params);
           const raw = create.call(openai.chat.completions, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
@@ -182,7 +195,7 @@ function wrapResponses(client: Client, openai: OpenAI, responses: unknown) {
         return (params: ResponseCreateParams, ...rest: unknown[]) => {
           const create = openai.responses.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.responses, params, ...rest);
-          const options = readMetadata(params);
+          const options = callOptions({}, params);
           stripMetadata(params);
           const raw = create.call(openai.responses, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
@@ -203,7 +216,7 @@ function wrapEmbeddings(client: Client, openai: OpenAI, embeddings: unknown) {
         return (params: EmbeddingCreateParams, ...rest: unknown[]) => {
           const create = openai.embeddings.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.embeddings, params, ...rest);
-          const options = readMetadata(params);
+          const options = callOptions({}, params);
           stripMetadata(params);
           const raw = create.call(openai.embeddings, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
@@ -244,7 +257,7 @@ export function patchChatCompletionsCreate(
       const params = args[0] as ChatCompletionsCreateParams;
       const rest = args.slice(1);
       // Instrumentation-level defaults, overridable per call via withMetadata().
-      const options = mergeCallOptions(defaults, readMetadata(params));
+      const options = callOptions(defaults, params);
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
@@ -271,7 +284,7 @@ export function patchResponsesCreate(
     function patchedCreate(this: unknown, ...args: unknown[]): unknown {
       const params = args[0] as ResponseCreateParams;
       const rest = args.slice(1);
-      const options = mergeCallOptions(defaults, readMetadata(params));
+      const options = callOptions(defaults, params);
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
@@ -294,7 +307,7 @@ export function patchEmbeddingsCreate(
     function patchedCreate(this: unknown, ...args: unknown[]): unknown {
       const params = args[0] as EmbeddingCreateParams;
       const rest = args.slice(1);
-      const options = mergeCallOptions(defaults, readMetadata(params));
+      const options = callOptions(defaults, params);
       stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>

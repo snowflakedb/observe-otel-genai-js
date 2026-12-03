@@ -32,7 +32,7 @@
 import type { Attributes, Span } from '@opentelemetry/api';
 import { SpanStatusCode, context, trace } from '@opentelemetry/api';
 import type { ResolvedClientConfig } from '../config.js';
-import { CONTENT_ALLOW_LIST } from '../content/allow-list.js';
+import { filterAttributes } from '../content/allow-list.js';
 import {
   type ContentCapture,
   type ContentCaptureMode,
@@ -250,9 +250,7 @@ export abstract class RecorderBase {
    */
   protected callerMetricLabels(mode: ContentCaptureMode): Attributes {
     if (mode !== 'allow_list') return { ...this.callerMetricAttributes };
-    return Object.fromEntries(
-      Object.entries(this.callerMetricAttributes).filter(([key]) => CONTENT_ALLOW_LIST.has(key)),
-    );
+    return filterAttributes(this.callerMetricAttributes);
   }
 
   protected resolveContentCapture(): { mode: ContentCaptureMode; config: ContentCapture } {

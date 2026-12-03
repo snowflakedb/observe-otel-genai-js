@@ -26,6 +26,8 @@
  * never leaks into the wire request.
  */
 
+import { type Context, context, createContextKey } from '@opentelemetry/api';
+
 import type { ContentCaptureMode } from '../../content/capture.js';
 import type { CallerAttributes } from '../../models/attributes.js';
 import type { GenerationStart, ParentGenerationRef } from '../../models/generation.js';
@@ -69,6 +71,27 @@ export function mergeCallOptions<O extends AdapterCallOptions>(defaults: O, perC
 /** The caller's `attributes` and `metricAttributes`, to spread into a recorder seed. */
 export function callerAttributesFromOptions(options: CallerAttributes): CallerAttributes {
   return { attributes: options.attributes, metricAttributes: options.metricAttributes };
+}
+
+const AGENT_RUN_ATTRIBUTES_KEY = createContextKey(
+  '@snowflake/observe-otel-genai/agent-run-attributes',
+);
+
+/**
+ * Returns `ctx` carrying the caller attributes of the agent run that is making a
+ * model call. Only provider adapters read them, for that one call; other spans
+ * started in `ctx` do not inherit them.
+ */
+export function withAgentRunAttributes(ctx: Context, attrs: CallerAttributes): Context {
+  const set: CallerAttributes = {};
+  if (attrs.attributes) set.attributes = attrs.attributes;
+  if (attrs.metricAttributes) set.metricAttributes = attrs.metricAttributes;
+  return ctx.setValue(AGENT_RUN_ATTRIBUTES_KEY, set);
+}
+
+/** See {@link withAgentRunAttributes}. */
+export function agentRunAttributesFromContext(): CallerAttributes {
+  return (context.active().getValue(AGENT_RUN_ATTRIBUTES_KEY) as CallerAttributes) ?? {};
 }
 
 /**

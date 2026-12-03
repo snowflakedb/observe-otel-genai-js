@@ -112,6 +112,18 @@ describe('openai-agents + openai — CJS auto-patch (require-in-the-middle)', ()
     expect(tree).toContain('db.query <- execute_tool get_weather');
   });
 
+  it("puts the run's derived attributes on its model calls, not on code inside a tool", () => {
+    const tenant = output
+      .split('\n')
+      .filter((line) => line.startsWith('TENANT='))
+      .map((line) => line.slice('TENANT='.length));
+    expect(tenant.filter((l) => l === 'chat gpt-4o-mini=acme')).toHaveLength(2);
+    expect(tenant).toContain('execute_tool get_weather=acme');
+    expect(tenant).toContain('invoke_workflow cjs-agent=acme');
+    expect(tenant).toContain('db.query=<unset>');
+    expect(output).toContain('TOOL_RUN_ATTRIBUTES={}');
+  });
+
   it('closes a withTrace block that throws as soon as it throws', () => {
     expect(output).toContain('FAILED_BLOCK_STATUS=2');
   });

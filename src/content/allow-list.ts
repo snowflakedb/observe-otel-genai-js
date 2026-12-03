@@ -173,7 +173,8 @@ export function allowListSpanOptions(options: SpanOptions): SpanOptions {
   };
 }
 
-function filterAttributes(attributes: Attributes): Attributes {
+/** The entries of `attributes` whose keys are on {@link CONTENT_ALLOW_LIST}. */
+export function filterAttributes(attributes: Attributes): Attributes {
   const kept: Attributes = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (CONTENT_ALLOW_LIST.has(key)) kept[key] = value;

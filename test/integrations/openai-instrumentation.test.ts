@@ -33,12 +33,13 @@
  * is what runs. `openai-agents-cjs-autopatch.test.ts` covers the hook itself.
  */
 
-import { DiagLogLevel, diag } from '@opentelemetry/api';
+import { DiagLogLevel, context, diag } from '@opentelemetry/api';
 import * as OpenAIModule from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withAgent, withContentCaptureMode, withConversationId } from '../../src/context.js';
 import { isInstrumented } from '../../src/integrations/_common/instrumented.js';
+import { withAgentRunAttributes } from '../../src/integrations/_common/metadata.js';
 import { withMetadata, wrapOpenAI } from '../../src/integrations/openai/index.js';
 import { OpenAIInstrumentation } from '../../src/integrations/openai/instrumentation.js';
 import {
@@ -463,6 +464,38 @@ describe('OpenAIInstrumentation', () => {
       'acme.region': 'us',
       'acme.tenant.id': 't-1',
     });
+  });
+
+  it("layers an agent run's attributes between the config and withMetadata", async () => {
+    const client = await setup(() => chatCompletion(), {
+      attributes: { 'acme.region': 'us', 'acme.tenant.id': 'default', 'acme.step': 'config' },
+    });
+    const run = withAgentRunAttributes(context.active(), {
+      attributes: { 'acme.tenant.id': 'run', 'acme.step': 'run' },
+      metricAttributes: { 'acme.tier': 'gold' },
+    });
+
+    await context.with(run, () =>
+      client.chat.completions.create(
+        withMetadata(
+          { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'hi' }] },
+          { attributes: { 'acme.step': 'call' } },
+        ),
+      ),
+    );
+
+    expect(onlyChatSpan(h).attributes).toMatchObject({
+      'acme.region': 'us',
+      'acme.tenant.id': 'run',
+      'acme.step': 'call',
+    });
+    const tiers = (await h.collectMetrics()).flatMap((rm) =>
+      rm.scopeMetrics.flatMap((sm) =>
+        sm.metrics.flatMap((m) => m.dataPoints.map((p) => p.attributes['acme.tier'])),
+      ),
+    );
+    expect(tiers.length).toBeGreaterThan(0);
+    expect(new Set(tiers)).toEqual(new Set(['gold']));
   });
 
   it('takes identity from withMetadata over the enclosing scope', async () => {

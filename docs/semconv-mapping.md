@@ -26,7 +26,7 @@ Every span attribute, event, and metric this library emits, and when each is set
 
 ### Caller attributes
 
-Values of your own, such as a tenant, a feature, or an experiment arm, go in `attributes` and `metricAttributes`. Every start call (`startGeneration`, `startStreamingGeneration`, `startEmbedding`, `startToolExecution`, `startRetrieval`, `invokeAgent`, `invokeWorkflow`, `createAgent`) takes both, and so does each integration: `deriveOptions` or the wrapper options for the Vercel AI SDK, `withMetadata` for OpenAI and Anthropic, and the handler or `wrapQuery` options for LangChain and the Claude Agent SDK. An integration puts them on every span and metric it records for the call, its `execute_tool` spans included.
+Values of your own, such as a tenant, a feature, or an experiment arm, go in `attributes` and `metricAttributes`. Every start call (`startGeneration`, `startStreamingGeneration`, `startEmbedding`, `startToolExecution`, `startRetrieval`, `invokeAgent`, `invokeWorkflow`, `createAgent`) takes both, and so does each integration: `deriveOptions` or the wrapper options for the Vercel AI SDK, `withMetadata` for OpenAI and Anthropic, `deriveOptions` for the OpenAI Agents SDK, and the handler or `wrapQuery` options for LangChain and the Claude Agent SDK. An integration puts them on every span and metric it records for the call, its `execute_tool` spans included. The OpenAI Agents integration also hands them to the run's OpenAI model calls, whose `chat` spans `OpenAIInstrumentation` records.
 
 - `attributes` are written on the span, after the library's own attributes, so a key here wins over the library's value for it. A recorder's `setAttributes(...)` works the same way. They are never metric attributes.
 - `metricAttributes` are added to every data point the operation records (see [Metrics](#metrics)), and a recorder's `setMetricAttributes(...)` adds more. They are never written on the span.
@@ -147,7 +147,7 @@ Each OpenAI Agents run gets an `invoke_workflow <workflow name>` span above its 
 | `gen_ai.conversation.id` | string | the `conversationId` passed to `run()`, else the SDK's `Trace.groupId` |
 | `user.id` | string | the `withUserId(...)` scope the trace opens in, else the client config |
 | `error.type` | string | when the run fails: the SDK's error class name, else `_OTHER` |
-| `genai.metadata.<key>` | string / number / bool | one per string, number, or boolean entry in the SDK's `Trace.metadata` |
+| `genai.metadata.<key>` | string / number / bool | one per string, number, or boolean entry in the SDK's `Trace.metadata`, unless `deriveOptions` is set. Deprecated: map `Trace.metadata` to [caller attributes](#caller-attributes) with `deriveOptions` instead. |
 
 ### Errors
 
