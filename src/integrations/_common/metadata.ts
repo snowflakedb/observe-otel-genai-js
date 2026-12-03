@@ -27,10 +27,15 @@
  */
 
 import type { ContentCaptureMode } from '../../content/capture.js';
+import type { CallerAttributes } from '../../models/attributes.js';
 import type { GenerationStart, ParentGenerationRef } from '../../models/generation.js';
 
-/** Common per-call metadata shape shared by OpenAI / Anthropic / Vercel adapters. */
-export interface AdapterCallOptions {
+/**
+ * Common per-call metadata shape shared by OpenAI / Anthropic / Vercel adapters.
+ * `attributes` and `metricAttributes` go on every span and metric the call
+ * produces, including its tool and subagent spans.
+ */
+export interface AdapterCallOptions extends CallerAttributes {
   conversationId?: string;
   conversationTitle?: string;
   agentName?: string;
@@ -40,8 +45,30 @@ export interface AdapterCallOptions {
   turnRole?: string;
   contentCapture?: ContentCaptureMode;
   parentGenerationIds?: ParentGenerationRef[];
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   tags?: Record<string, string>;
+  /** @deprecated Not written to spans or metrics; use `attributes` or `metricAttributes`. */
   metadata?: Record<string, unknown>;
+}
+
+/**
+ * Layers per-call options over defaults. A per-call field replaces the default,
+ * except `attributes` and `metricAttributes`, which are merged key by key.
+ */
+export function mergeCallOptions<O extends AdapterCallOptions>(defaults: O, perCall: O): O {
+  const merged = { ...defaults, ...perCall };
+  if (defaults.attributes && perCall.attributes) {
+    merged.attributes = { ...defaults.attributes, ...perCall.attributes };
+  }
+  if (defaults.metricAttributes && perCall.metricAttributes) {
+    merged.metricAttributes = { ...defaults.metricAttributes, ...perCall.metricAttributes };
+  }
+  return merged;
+}
+
+/** The caller's `attributes` and `metricAttributes`, to spread into a recorder seed. */
+export function callerAttributesFromOptions(options: CallerAttributes): CallerAttributes {
+  return { attributes: options.attributes, metricAttributes: options.metricAttributes };
 }
 
 /**
@@ -95,7 +122,7 @@ export function createMetadataAccessor<O extends AdapterCallOptions>(
     // native provider params object is never misread as a metadata wrapper.
     const attached = readMetadata(params);
     stripMetadata(params);
-    return { params, options: { ...attached, ...options } };
+    return { params, options: mergeCallOptions(attached, options) };
   }
 
   return { withMetadata, readMetadata, stripMetadata, resolveParams };

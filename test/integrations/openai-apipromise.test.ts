@@ -374,18 +374,22 @@ describe('OpenAI adapter — APIPromise preservation (real SDK)', () => {
     },
   );
 
-  it('withMetadata still applies agentName and conversationId', async () => {
+  it('withMetadata still applies agentName, conversationId, and attributes', async () => {
     nextResponse = () => jsonResponse(CHAT_COMPLETION);
     const openai = wrapOpenAI(h.client, makeClient());
 
     await openai.chat.completions.create(
-      withMetadata({ ...CHAT_PARAMS }, { agentName: 'planner', conversationId: 'conv-1' }),
+      withMetadata(
+        { ...CHAT_PARAMS },
+        { agentName: 'planner', conversationId: 'conv-1', attributes: { 'acme.tenant.id': 't-1' } },
+      ),
     );
     await tick();
 
     const [span] = h.spans.getFinishedSpans();
     expect(span?.attributes['gen_ai.agent.name']).toBe('planner');
     expect(span?.attributes['gen_ai.conversation.id']).toBe('conv-1');
+    expect(span?.attributes['acme.tenant.id']).toBe('t-1');
   });
 
   it('does not leak the metadata symbol into the request body', async () => {

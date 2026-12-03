@@ -52,6 +52,8 @@ export class EmbeddingRecorder extends RecorderBase {
   ) {
     super(host, span, startedAtMs, perCallContentCapture, handedDown);
     this.seed = seed;
+    this.setAttributes(seed.attributes);
+    this.setMetricAttributes(seed.metricAttributes);
   }
 
   setResult(result: EmbeddingResult): void {
@@ -75,6 +77,7 @@ export class EmbeddingRecorder extends RecorderBase {
         : undefined;
 
     applyEmbeddingEndAttributes(this.span, result, capturedTexts);
+    this.applyCallerAttributes();
 
     // Privacy-gated exception recording.
     this.recordExceptionIfAny(this.callError, mode);
@@ -97,6 +100,7 @@ export class EmbeddingRecorder extends RecorderBase {
       agentName: this.seed.agentName ?? '',
       conversationId: this.seed.conversationId,
       userId: this.seed.userId,
+      metricAttributes: this.callerMetricLabels(mode),
     };
     const durationSeconds = Math.max(0, (completedAtMs - this.startedAtMs) / 1000);
     this.host.metrics.recordOperationDuration(durationSeconds, {

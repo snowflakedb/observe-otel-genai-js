@@ -427,6 +427,52 @@ describe('genaiTelemetryIntegration', () => {
     expect(toolSpan!.parentSpanContext?.spanId).toBe(agent!.spanContext().spanId);
   });
 
+  it('puts the derived attributes on every span of a tool loop', async () => {
+    const deriveOptions = () => ({
+      attributes: { 'acme.tenant.id': 't-1' },
+      metricAttributes: { 'acme.tier': 'pro' },
+    });
+    registerTelemetry(genaiTelemetryIntegration(h.client, { deriveOptions }));
+    await drain(
+      streamText({
+        model: toolLoopModel(),
+        prompt: 'ping please',
+        tools: {
+          ping: tool({
+            description: 'ping',
+            inputSchema: z.object({}),
+            execute: async () => 'pong',
+          }),
+        },
+        stopWhen: (({ steps }: { steps: unknown[] }) => steps.length >= 2) as never,
+      }),
+    );
+
+    const spans = h.spans.getFinishedSpans();
+    expect(spans.map((s) => s.name.split(' ')[0]).sort()).toEqual([
+      'chat',
+      'chat',
+      'execute_tool',
+      'invoke_agent',
+    ]);
+    for (const span of spans) {
+      expect(span.attributes['acme.tenant.id'], span.name).toBe('t-1');
+      expect(span.attributes, span.name).not.toHaveProperty('acme.tier');
+    }
+    const names = new Set<string>();
+    for (const rm of await h.collectMetrics()) {
+      for (const sm of rm.scopeMetrics) {
+        for (const metric of sm.metrics) {
+          for (const point of metric.dataPoints) {
+            names.add(metric.descriptor.name);
+            expect(point.attributes['acme.tier'], metric.descriptor.name).toBe('pro');
+          }
+        }
+      }
+    }
+    expect(names).toContain('gen_ai.client.tool_execution.duration');
+  });
+
   it('parents spans created inside tool.execute under the execute_tool span', async () => {
     registerTelemetry(genaiTelemetryIntegration(h.client));
     await drain(
