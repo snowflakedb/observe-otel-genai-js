@@ -24,7 +24,7 @@ Messages and tool definitions appear only once [content capture](#content-captur
 | Request parameters (`temperature`, `top_p`, …) | yes | yes | OpenAI model paths, from `OpenAIInstrumentation` | yes | — | partial: system prompt, effort, thinking |
 | `execute_tool` spans | telemetry integration only | no, tool calls stay in the messages | yes | no, tool calls stay in the messages | yes | yes |
 | Time to first token on streams | `streamText`, `streamObject` and `wrapStreamText` | yes | yes | yes | yes | with `includePartialMessages` |
-| Per-call `attributes` and `metricAttributes` | `deriveOptions` or wrapper options | `withMetadata` or instrumentation config | — (`Trace.metadata` is recorded) | `withMetadata` | handler options | `wrapQuery` options or instrumentation config |
+| Per-call `attributes` and `metricAttributes` | `deriveOptions` or wrapper options | `withMetadata` or instrumentation config | `deriveOptions` in the instrumentation config | `withMetadata` | handler options | `wrapQuery` options or instrumentation config |
 | `invoke_agent` spans | telemetry integration | — | yes | — | top-level chains, agent graphs, named nested graphs | yes |
 | Nested `invoke_agent` for subagents | a call made inside a tool | — | agents used as tools | — | named LangGraph graphs | yes |
 | OpenTelemetry instrumentation class | yes | yes | yes | — | yes | yes |
@@ -328,7 +328,7 @@ registerInstrumentations({
 
 Register both. On the default OpenAI model paths the `chat` spans come from `OpenAIInstrumentation`; without it, runs show `invoke_agent` and `execute_tool` with no model call beneath them.
 
-The config takes `client`, `contentCapture` and `maxTracesInFlight` (default 1000; past it, the least recently active trace is ended with the data it has).
+The config takes `client`, `contentCapture`, `deriveOptions` (see [Caller attributes](#caller-attributes-for-a-run)) and `maxTracesInFlight` (default 1000; past it, the least recently active trace is ended with the data it has).
 
 CommonJS needs no extra setup. Under ESM, use the OpenTelemetry loader hook, or hand the module namespaces over at startup:
 
@@ -372,7 +372,7 @@ Every run gets one `invoke_workflow <workflow name>` span, even a run with a sin
 
 - The workflow name is the trace's name: `workflowName` on the `Runner` or `RunConfig`, or the name given to `withTrace`. A run given no name is named after the agent passed to `run()`.
 - The conversation id is the `conversationId` passed to `run()` (or kept in a resumed run's state), else the trace's `groupId`.
-- `Trace.metadata` is recorded as `genai.metadata.<key>`.
+- `Trace.metadata` is recorded as `genai.metadata.<key>`, unless `deriveOptions` is set (see below). This mapping is deprecated.
 
 Set the name, the group id and the metadata on the `Runner`, since the options passed to `run()` do not carry them:
 
@@ -380,9 +380,27 @@ Set the name, the group id and the metadata on the `Runner`, since the options p
 const runner = new Runner({
   workflowName: 'triage-workflow',   // span name and gen_ai.workflow.name
   groupId: 'chat-thread-1',          // gen_ai.conversation.id, unless run() gets a conversationId
-  traceMetadata: { tenant: 'acme' }, // genai.metadata.tenant
+  traceMetadata: { tenant: 'acme' }, // read by deriveOptions, below
 });
 ```
+
+### Caller attributes for a run
+
+`deriveOptions(trace)` is called once per trace and returns the run's `attributes` and `metricAttributes` (see [Caller attributes](semconv-mapping.md#caller-attributes)). It gets the SDK's `Trace`, so it can read `trace.metadata`, `trace.name` and `trace.groupId`:
+
+```ts
+new OpenAIAgentsInstrumentation({
+  deriveOptions: (trace) => ({
+    attributes: { 'acme.tenant.id': String(trace.metadata?.tenant) },
+    metricAttributes: { 'acme.tier': String(trace.metadata?.tier) },
+  }),
+});
+```
+
+- The `attributes` go on the run's `invoke_workflow`, `invoke_agent`, `execute_tool` and AI SDK `chat` spans, and the `metricAttributes` on their metrics.
+- The run's model calls on the OpenAI paths get them too, so the `chat` spans and token usage that `OpenAIInstrumentation` records for the run carry them. They sit between that instrumentation's config and the call's own `withMetadata`.
+- Code inside a tool does not get them: an OpenAI call a tool makes is not one of the run's model calls.
+- When `deriveOptions` is set, `Trace.metadata` is no longer written as `genai.metadata.<key>`. If it throws, the run is traced without caller attributes and a warning is logged.
 
 Resumed runs:
 

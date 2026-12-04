@@ -56,6 +56,7 @@ import {
   withUserId,
 } from '../../src/context.js';
 import { OpenAIAgentsInstrumentation } from '../../src/integrations/openai-agents/instrumentation.js';
+import type { DeriveTraceOptions } from '../../src/integrations/openai-agents/processor.js';
 import { OpenAIInstrumentation } from '../../src/integrations/openai/instrumentation.js';
 import {
   ATTR_AGENT_NAME,
@@ -170,13 +171,14 @@ describe('OpenAIAgentsInstrumentation — real Agent/Runner', () => {
    */
   async function setup(
     handler: FakeOpenAIHandler,
-    options: { contentCapture?: 'full' | 'default' } = {},
+    options: { contentCapture?: 'full' | 'default'; deriveOptions?: DeriveTraceOptions } = {},
   ): Promise<Setup> {
     const server = await startFakeOpenAI(handler);
     const agents = new OpenAIAgentsInstrumentation({
       enabled: false,
       client: h.client,
       contentCapture: options.contentCapture,
+      deriveOptions: options.deriveOptions,
     });
     const openai = new OpenAIInstrumentation({ enabled: false, client: h.client });
     const unpatchAgents = applyPatches(agents, {
@@ -200,9 +202,16 @@ describe('OpenAIAgentsInstrumentation — real Agent/Runner', () => {
   }
 
   /** Patches only the agents instrumentation, for runs on the AI SDK model path. */
-  async function setupAiSdk(core: object = Agents): Promise<void> {
+  async function setupAiSdk(
+    core: object = Agents,
+    deriveOptions?: DeriveTraceOptions,
+  ): Promise<void> {
     const server = await startFakeOpenAI(() => ({}));
-    const agents = new OpenAIAgentsInstrumentation({ enabled: false, client: h.client });
+    const agents = new OpenAIAgentsInstrumentation({
+      enabled: false,
+      client: h.client,
+      deriveOptions,
+    });
     const unpatch = applyPatches(agents, {
       '@openai/agents-core': core,
       '@openai/agents': Agents,
@@ -384,6 +393,110 @@ describe('OpenAIAgentsInstrumentation — real Agent/Runner', () => {
       'root span',
     );
     expect(root.attributes['genai.metadata.tenant']).toBe('acme');
+  });
+
+  /** Every metric data point, with its metric's name. */
+  const dataPoints = async () =>
+    (await h.collectMetrics()).flatMap((rm) =>
+      rm.scopeMetrics.flatMap((sm) =>
+        sm.metrics.flatMap((m) =>
+          m.dataPoints.map((p) => ({ name: m.descriptor.name, attributes: p.attributes })),
+        ),
+      ),
+    );
+
+  const tenantFromMetadata: DeriveTraceOptions = (trace) => ({
+    attributes: { 'acme.tenant': String(trace.metadata?.tenant) },
+    metricAttributes: { 'acme.tier': 'gold' },
+  });
+
+  it('puts the deriveOptions attributes on every span and metric of the run', async () => {
+    const setupResult = await setup(
+      (_req, i) =>
+        i === 0
+          ? responsesToolCall({ name: 'get_weather', args: { city: 'Tokyo' } })
+          : responsesMessage({ text: 'It is sunny in Tokyo.' }),
+      { deriveOptions: tenantFromMetadata },
+    );
+    const agent = new A.Agent({
+      name: 'tenant-agent',
+      instructions: 'x',
+      model: setupResult.model,
+      tools: [weatherTool()],
+    });
+    await new A.Runner({ traceMetadata: { tenant: 'acme' } }).run(agent, 'weather?');
+
+    const spans = h.spans.getFinishedSpans();
+    const ops = spans.map((s) => s.attributes[ATTR_OPERATION_NAME]);
+    expect(ops).toEqual(
+      expect.arrayContaining([OP_INVOKE_WORKFLOW, OP_INVOKE_AGENT, OP_EXECUTE_TOOL, OP_CHAT]),
+    );
+    for (const span of spans) {
+      expect(span.attributes['acme.tenant'], span.name).toBe('acme');
+      expect(span.attributes['acme.tier'], span.name).toBeUndefined();
+      // deriveOptions replaces the genai.metadata.* mapping.
+      expect(span.attributes['genai.metadata.tenant'], span.name).toBeUndefined();
+    }
+    const points = await dataPoints();
+    expect(points.map((p) => p.name)).toEqual(
+      expect.arrayContaining([
+        'gen_ai.invoke_workflow.duration',
+        'gen_ai.client.operation.duration',
+        'gen_ai.client.tool_execution.duration',
+        'gen_ai.client.token.usage',
+      ]),
+    );
+    for (const { name, attributes } of points) {
+      expect(attributes['acme.tier'], name).toBe('gold');
+      expect(attributes['acme.tenant'], name).toBeUndefined();
+    }
+  });
+
+  it('filters the deriveOptions attributes under allow_list', async () => {
+    await setupAiSdk(Agents, () => ({
+      attributes: { 'user.id': 'u-9', 'acme.tenant': 'acme' },
+      metricAttributes: { 'user.id': 'u-9', 'acme.tier': 'gold' },
+    }));
+    const agent = new A.Agent({
+      name: 'filtered-tenant-agent',
+      instructions: 'x',
+      model: AiSdkExt.aisdk(fakeLanguageModel()),
+    });
+    await withContentCaptureMode('allow_list', () => new A.Runner().run(agent, 'hi'));
+
+    for (const op of [OP_INVOKE_WORKFLOW, OP_INVOKE_AGENT, OP_CHAT]) {
+      const span = only(spansNamed(op), op);
+      expect(span.attributes['user.id'], op).toBe('u-9');
+      expect(span.attributes['acme.tenant'], op).toBeUndefined();
+    }
+    const points = await dataPoints();
+    expect(points.length).toBeGreaterThan(0);
+    for (const { name, attributes } of points) {
+      expect(attributes['user.id'], name).toBe('u-9');
+      expect(attributes['acme.tier'], name).toBeUndefined();
+    }
+  });
+
+  it('still traces the run when deriveOptions throws', async () => {
+    const warn = vi.spyOn(h.client.config.logger, 'warn').mockImplementation(() => {});
+    const setupResult = await setup(() => responsesMessage({ text: 'hi' }), {
+      deriveOptions: () => {
+        throw new Error('bad mapper');
+      },
+    });
+    const agent = new A.Agent({
+      name: 'robust-agent',
+      instructions: 'x',
+      model: setupResult.model,
+    });
+    await new A.Runner().run(agent, 'hi');
+
+    expect(only(spansNamed(OP_INVOKE_WORKFLOW), 'workflow span')).toBeDefined();
+    expect(only(spansNamed(OP_CHAT), 'chat span')).toBeDefined();
+    expect(warn).toHaveBeenCalledWith(
+      'observe-otel-genai: openai-agents deriveOptions failed',
+      expect.any(Error),
+    );
   });
 
   it('parents the tool span under invoke_agent and names it from the tool', async () => {

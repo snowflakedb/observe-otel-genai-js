@@ -45,6 +45,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   call, its `execute_tool` spans included. `withMetadata` merges them over the
   instrumentation config's key by key. Under `allow_list` only keys on the list
   are kept, of both. `CallerAttributes` is exported.
+- OpenAI Agents: `deriveOptions(trace)` on `OpenAIAgentsInstrumentation` and
+  `GenAIOtelTracingProcessor` returns a run's `attributes` and
+  `metricAttributes`, for example from `trace.metadata`. They go on the run's
+  `invoke_workflow`, `invoke_agent`, `execute_tool` and AI SDK `chat` spans and
+  their metrics, and on the `chat` spans and token usage `OpenAIInstrumentation`
+  records for the run's model calls. Code inside a tool does not get them.
+  `DeriveTraceOptions` is exported.
 - `gen_ai.request.reasoning.level` on generation spans from the OpenAI,
   Anthropic and Vercel AI SDK integrations, holding the reasoning effort the
   request sent: OpenAI `reasoning_effort` or `reasoning.effort`, Anthropic
@@ -56,6 +63,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `tags` and `metadata` on the start calls, the generation result, the client
   config and the integration options. They were never written to spans or
   metrics; use `attributes` or `metricAttributes`.
+- OpenAI Agents: writing `Trace.metadata` as `genai.metadata.<key>` on the
+  workflow span. It still happens when `deriveOptions` is unset; use
+  `deriveOptions` to map the metadata to caller attributes.
 
 ### Fixed
 - `gen_ai.system_instructions` keeps separate system messages as separate parts

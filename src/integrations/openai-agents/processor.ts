@@ -47,7 +47,7 @@ import {
 } from '@opentelemetry/api';
 
 import { Client } from '../../client.js';
-import { AllowListSpan, allowListSpanOptions } from '../../content/allow-list.js';
+import { AllowListSpan, allowListSpanOptions, filterAttributes } from '../../content/allow-list.js';
 import {
   type ContentCaptureMode,
   omitsContent,
@@ -55,6 +55,7 @@ import {
 } from '../../content/capture.js';
 import { contentCaptureModeFromContext, userIdFromContext } from '../../context.js';
 import { ERROR_CLASS_NAME, classifyError, errorClassName } from '../../errors/classify.js';
+import type { CallerAttributes } from '../../models/attributes.js';
 import type { GenerationStart } from '../../models/generation.js';
 import type { Message } from '../../models/message.js';
 import type { AgentInvocationRecorder } from '../../recorders/agent.js';
@@ -100,11 +101,25 @@ import {
   parseSdkTimestamp,
 } from './_sdk-types.js';
 
+/**
+ * Maps a trace to the `attributes` and `metricAttributes` for every span and
+ * metric of its run, such as a tenant read from `trace.metadata`.
+ */
+export type DeriveTraceOptions = (trace: SdkTrace) => CallerAttributes | undefined;
+
 export interface GenAIOtelTracingProcessorOptions {
   /** Reuse an existing `Client`. Otherwise the processor creates one from the global providers. */
   client?: Client;
   /** Content-capture override; falls through to the client config when unset. */
   contentCapture?: ContentCaptureMode;
+  /**
+   * Called once per trace. The `attributes` go on the run's `invoke_workflow`,
+   * `invoke_agent`, `execute_tool` and `chat` spans, and the `metricAttributes` on
+   * their metrics, including the `chat` spans `OpenAIInstrumentation` records for
+   * the run's model calls. When set, `trace.metadata` is no longer written as
+   * `genai.metadata.<key>`.
+   */
+  deriveOptions?: DeriveTraceOptions;
   /**
    * Cap on open traces. Past it, the least recently active trace is ended with the
    * data it has. Default 1000.
@@ -177,6 +192,8 @@ interface TraceRecord {
   readonly startedAtMs: number;
   /** Content-capture mode resolved when the trace opened. */
   readonly mode: ContentCaptureMode;
+  /** From `deriveOptions`, for every span and metric of the run. */
+  readonly callerAttributes: CallerAttributes;
   readonly spanIds: Set<string>;
   /** Spans already ended, so a start delivered after its end does not open the span again. */
   readonly endedSpanIds: Set<string>;
@@ -216,6 +233,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
   readonly client: Client;
   private readonly tracer: Tracer;
   private readonly contentCapture?: ContentCaptureMode;
+  private readonly deriveOptions?: DeriveTraceOptions;
   private readonly maxTraces: number;
   /** Ordered from least to most recently active. */
   private readonly traces = new Map<string, TraceRecord>();
@@ -230,6 +248,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     this.client = options.client ?? new Client();
     this.tracer = this.client.config.tracer ?? otelTrace.getTracer(INSTRUMENTATION_NAME, VERSION);
     this.contentCapture = options.contentCapture;
+    this.deriveOptions = options.deriveOptions;
     this.maxTraces = options.maxTracesInFlight ?? DEFAULT_MAX_TRACES;
     this.getCurrentTrace = options.getCurrentTrace;
   }
@@ -303,7 +322,14 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     if (conversationId) span.setAttribute(ATTR_CONVERSATION_ID, conversationId);
     const userId = userIdFromContext() || this.client.config.userId || undefined;
     if (userId) span.setAttribute(ATTR_USER_ID, userId);
-    applyMetadataAttributes(span, trace.metadata);
+    let callerAttributes: CallerAttributes = {};
+    if (this.deriveOptions) {
+      const derive = this.deriveOptions;
+      callerAttributes = this.safely('deriveOptions', () => derive(trace)) ?? {};
+      if (callerAttributes.attributes) span.setAttributes(callerAttributes.attributes);
+    } else {
+      applyMetadataAttributes(span, trace.metadata);
+    }
 
     const record: TraceRecord = {
       sdkTrace: trace,
@@ -315,6 +341,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
       span,
       startedAtMs,
       mode,
+      callerAttributes,
       spanIds: new Set(),
       endedSpanIds: new Set(),
       runTokens: new Set(),
@@ -465,13 +492,18 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
    * The OTel context and ambient identity for a model or tool call under
    * `sdkSpan`: its nearest emitted span is active, and the conversation id and
    * agent name are set. The run marker from the calling context is kept, so a
-   * nested run is not mistaken for its outer run.
+   * nested run is not mistaken for its outer run. `callerAttributes` are the
+   * trace's, from `deriveOptions`.
    */
-  callScope(sdkSpan: SdkSpan | null): { context: Context; identity: AgentsIdentity } {
+  callScope(sdkSpan: SdkSpan | null): {
+    context: Context;
+    identity: AgentsIdentity;
+    callerAttributes: CallerAttributes;
+  } {
     const active = otelContext.active();
     if (sdkSpan) this.safely('callScope', () => this.startSpan(sdkSpan));
     const record = sdkSpan ? this.spans.get(sdkSpan.spanId) : undefined;
-    if (!record) return { context: active, identity: {} };
+    if (!record) return { context: active, identity: {}, callerAttributes: {} };
 
     const run = active.getValue(RUN_TOKEN_KEY);
     const identity: AgentsIdentity = {};
@@ -481,6 +513,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     return {
       context: run ? record.otelContext.setValue(RUN_TOKEN_KEY, run) : record.otelContext,
       identity,
+      callerAttributes: record.trace.callerAttributes,
     };
   }
 
@@ -503,6 +536,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     const conversationId = this.conversationId(trace);
     const recorder = this.startRecorder(record, () =>
       this.client.invokeAgent({
+        ...trace.callerAttributes,
         agentName: data.name,
         conversationId,
         startedAt,
@@ -527,6 +561,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     const conversationId = this.conversationId(trace);
     this.startRecorder(record, () =>
       this.client.startToolExecution({
+        ...trace.callerAttributes,
         toolName: data.name,
         toolType: 'function',
         agentName: record.agent?.name,
@@ -546,6 +581,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     const data = record.sdkSpan.spanData as SdkGenerationSpanData;
     if (!isAiSdkGeneration(data)) return undefined;
     const seed: GenerationStart = {
+      ...record.trace.callerAttributes,
       model: aiSdkModelRef(data.model),
       operationName: OP_CHAT,
       agentName: record.agent?.name,
@@ -707,6 +743,9 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     const errorCategory = errorType
       ? (this.client.errorClassifier ?? classifyError)(error) || ERR_CATEGORY_SDK
       : '';
+    const { attributes, metricAttributes } = trace.callerAttributes;
+    // Again, over the workflow name set when the first agent started.
+    if (attributes) span.setAttributes(attributes);
     if (errorType) {
       span.setAttribute(ATTR_ERROR_TYPE, errorType);
       span.setAttribute(ATTR_ERROR_CATEGORY, errorCategory);
@@ -722,6 +761,10 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
       workflowName: trace.workflowName,
       conversationId: trace.conversationId,
       userId: trace.userId,
+      metricAttributes:
+        metricAttributes && trace.mode === 'allow_list'
+          ? filterAttributes(metricAttributes)
+          : metricAttributes,
       errorType,
       errorCategory,
     });

@@ -27,6 +27,7 @@
  */
 
 export {
+  type DeriveTraceOptions,
   GenAIOtelTracingProcessor,
   type GenAIOtelTracingProcessorOptions,
 } from './processor.js';

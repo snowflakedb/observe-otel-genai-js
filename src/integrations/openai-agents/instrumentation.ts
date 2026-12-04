@@ -51,8 +51,9 @@ import { Client } from '../../client.js';
 import type { ContentCaptureMode } from '../../content/capture.js';
 import { withContext } from '../../context.js';
 import { VERSION } from '../../version.js';
+import { withAgentRunAttributes } from '../_common/metadata.js';
 import type { SdkModel, SdkSpan, SdkTrace } from './_sdk-types.js';
-import { GenAIOtelTracingProcessor, RUN_TOKEN_KEY } from './processor.js';
+import { type DeriveTraceOptions, GenAIOtelTracingProcessor, RUN_TOKEN_KEY } from './processor.js';
 
 /** The hierarchy logic relies on `task` / `turn` spans, which 0.14 introduced. */
 const SUPPORTED_VERSIONS = ['>=0.14.0 <1'];
@@ -97,6 +98,8 @@ export interface OpenAIAgentsInstrumentationConfig extends InstrumentationConfig
   client?: Client;
   /** Content-capture override for every span this integration emits. */
   contentCapture?: ContentCaptureMode;
+  /** Per-run `attributes` and `metricAttributes`; see `GenAIOtelTracingProcessorOptions.deriveOptions`. */
+  deriveOptions?: DeriveTraceOptions;
   /** Cap on open traces; see `GenAIOtelTracingProcessorOptions.maxTracesInFlight`. */
   maxTracesInFlight?: number;
 }
@@ -122,11 +125,12 @@ export class OpenAIAgentsInstrumentation extends InstrumentationBase<OpenAIAgent
    */
   get processor(): GenAIOtelTracingProcessor {
     if (!this.processorInstance) {
-      const { client, contentCapture, maxTracesInFlight } = this.getConfig();
+      const { client, contentCapture, deriveOptions, maxTracesInFlight } = this.getConfig();
       if (!client) this.ownedClient = new Client({ tracer: this.tracer, meter: this.meter });
       this.processorInstance = new GenAIOtelTracingProcessor({
         client: client ?? this.ownedClient,
         contentCapture,
+        deriveOptions,
         maxTracesInFlight,
         getCurrentTrace: () => this.getCurrentSdkTrace?.() ?? null,
       });
@@ -426,10 +430,19 @@ function keptProcessors(provider: TraceProvider): Set<unknown> {
 
 type Scope = <R>(fn: () => R) => R;
 
-/** Runs code in the OTel context and ambient identity of the given SDK span. */
-function sdkSpanScope(processor: GenAIOtelTracingProcessor, sdkSpan: SdkSpan | null): Scope {
-  const { context, identity } = processor.callScope(sdkSpan);
-  return (fn) => otelContext.with(context, () => withContext(identity, fn));
+/**
+ * Runs code in the OTel context and ambient identity of the given SDK span. A
+ * model call also carries the run's caller attributes, for the provider adapter's
+ * `chat` span; code inside a tool does not.
+ */
+function sdkSpanScope(
+  processor: GenAIOtelTracingProcessor,
+  sdkSpan: SdkSpan | null,
+  modelCall = false,
+): Scope {
+  const { context, identity, callerAttributes } = processor.callScope(sdkSpan);
+  const ctx = modelCall ? withAgentRunAttributes(context, callerAttributes) : context;
+  return (fn) => otelContext.with(ctx, () => withContext(identity, fn));
 }
 
 function wrapModelMethod(
@@ -442,7 +455,7 @@ function wrapModelMethod(
     const processor = getProcessor();
     if (!processor) return original.apply(this, args);
     const sdkSpan = getSdkSpan();
-    const scope = sdkSpanScope(processor, sdkSpan);
+    const scope = sdkSpanScope(processor, sdkSpan, true);
     const result = scope(() => original.apply(this, args));
     if (method === 'getResponse') return result;
     return scopeEveryStep(result as AsyncIterable<unknown>, scope, () =>

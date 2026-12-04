@@ -53,6 +53,7 @@ const {
   OpenAIAgentsInstrumentation,
 } = require('../../../src/integrations/openai-agents/instrumentation.ts');
 const { OpenAIInstrumentation } = require('../../../src/integrations/openai/instrumentation.ts');
+const { agentRunAttributesFromContext } = require('../../../src/integrations/_common/metadata.ts');
 
 const exporter = new sdk.InMemorySpanExporter();
 const provider = sdk3
@@ -63,6 +64,9 @@ context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
 
 const agentsInstrumentation = new OpenAIAgentsInstrumentation({
   contentCapture: 'full',
+  deriveOptions: (t: { metadata?: { tenant?: string } }) => ({
+    attributes: { 'acme.tenant': t.metadata?.tenant ?? 'none' },
+  }),
 });
 
 // Register BEFORE either package is required, so the hook can intercept them.
@@ -188,13 +192,17 @@ async function main() {
         strict: true,
         execute: async ({ city }: { city: string }) => {
           trace.getTracer('fixture').startSpan('db.query').end();
+          console.log(`TOOL_RUN_ATTRIBUTES=${JSON.stringify(agentRunAttributesFromContext())}`);
           return `sunny in ${city}`;
         },
       }),
     ],
   });
 
-  const result = await new Agents.Runner().run(agent, 'weather in Tokyo?');
+  const result = await new Agents.Runner({ traceMetadata: { tenant: 'acme' } }).run(
+    agent,
+    'weather in Tokyo?',
+  );
 
   await Agents.withTrace('failing-block', async () => {
     throw new Error('block failed');
@@ -220,6 +228,9 @@ async function main() {
   console.log(`FINAL_OUTPUT=${result.finalOutput}`);
   console.log(`SPAN_COUNT=${spans.length}`);
   for (const span of spans) console.log(`SPAN=${line(span)}`);
+  for (const span of spans) {
+    console.log(`TENANT=${span.name}=${span.attributes['acme.tenant'] ?? '<unset>'}`);
+  }
   await provider.shutdown();
 }
 
