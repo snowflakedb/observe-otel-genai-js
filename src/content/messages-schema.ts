@@ -36,6 +36,7 @@
  *   tool_result -> { type: 'tool_call_response', id?, response }
  */
 
+import type { SystemPrompt } from '../models/generation.js';
 import type { Message, Part } from '../models/message.js';
 
 /** A single part within a semconv message. */
@@ -158,9 +159,11 @@ export function resolveFinishReason(realReason: string | undefined, hadError: bo
 
 /**
  * Converts a system prompt into the `gen_ai.system_instructions` shape — a flat
- * list of text parts (no role). Returns `[]` for an empty prompt.
+ * list of text parts (no role), one per entry of a list prompt. Blank entries
+ * are dropped, so an empty prompt gives `[]`.
  */
-export function toSystemInstructions(systemPrompt: string | undefined): SemconvInstruction[] {
-  if (!systemPrompt || systemPrompt.trim() === '') return [];
-  return [{ type: 'text', content: systemPrompt }];
+export function toSystemInstructions(systemPrompt: SystemPrompt | undefined): SemconvInstruction[] {
+  if (systemPrompt === undefined) return [];
+  const texts = typeof systemPrompt === 'string' ? [systemPrompt] : systemPrompt;
+  return texts.filter((text) => text.trim() !== '').map((content) => ({ type: 'text', content }));
 }

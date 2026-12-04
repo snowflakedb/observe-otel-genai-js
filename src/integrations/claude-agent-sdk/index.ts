@@ -598,6 +598,7 @@ class AgentRun {
         requestProvider: this.provider,
         requestModel: this.queryOptions.model ?? this.model,
         input: [...this.promptInput],
+        systemPrompt: callerSystemPrompt(this.queryOptions.systemPrompt),
         parentGenerationIds: this.config.parentGenerationIds,
         startedAt: this.startedAt,
       }),
