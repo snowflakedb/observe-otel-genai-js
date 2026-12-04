@@ -63,7 +63,7 @@ import {
 import type { Client } from '../../client.js';
 import { OP_CHAT, OP_GENERATE_CONTENT } from '../../semconv.js';
 import { callerAttributesFromOptions } from '../_common/metadata.js';
-import { mapCallPrompt, mapStepOutput, toAgentInputMessages } from './_map.js';
+import { mapCallPrompt, mapStepOutput, systemPromptTexts, toAgentInputMessages } from './_map.js';
 import {
   type VercelAdapterOptions,
   aiProviderId,
@@ -350,10 +350,9 @@ function recording(params: GenerateTextParams | StreamTextParams): {
   };
 }
 
-/** The call's system prompt, from `instructions` (AI SDK v7) or `system`, when it is text. */
-function systemPromptOf(params: GenerateTextParams | StreamTextParams): string | undefined {
-  const system = params.instructions ?? params.system;
-  return typeof system === 'string' ? system : undefined;
+/** The call's system prompt, from `instructions` (AI SDK v7) or `system`. */
+function systemPromptOf(params: GenerateTextParams | StreamTextParams): string[] | undefined {
+  return systemPromptTexts(params.instructions ?? params.system);
 }
 
 /** The reply of the call's last step; earlier steps' tool calls led up to it. */

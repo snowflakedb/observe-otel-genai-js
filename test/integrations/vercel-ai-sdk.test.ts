@@ -329,6 +329,57 @@ describe('Vercel AI SDK adapter — wrapper messages', () => {
     }
   });
 
+  it('records each system message of the instructions as its own part', async () => {
+    const model = new MockLanguageModelV3({
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: 'ok' }],
+        finishReason: v7Finish('stop'),
+        usage: v7Usage(1, 1),
+        warnings: [],
+      }),
+    });
+    await wrapGenerateText(h.client, {
+      model,
+      instructions: [
+        { role: 'system', content: 'You are a language translator.' },
+        { role: 'system', content: 'Translate English to French.' },
+      ],
+      prompt: 'hi',
+    });
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(JSON.parse(String(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual([
+      { type: 'text', content: 'You are a language translator.' },
+      { type: 'text', content: 'Translate English to French.' },
+    ]);
+  });
+
+  it('keeps system messages in the messages list as input, not the system prompt', async () => {
+    const model = new MockLanguageModelV3({
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: 'ok' }],
+        finishReason: v7Finish('stop'),
+        usage: v7Usage(1, 1),
+        warnings: [],
+      }),
+    });
+    await wrapGenerateText(h.client, {
+      model,
+      allowSystemInMessages: true,
+      messages: [
+        { role: 'system', content: 'be terse' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(span?.attributes).not.toHaveProperty(ATTR_SYSTEM_INSTRUCTIONS);
+    expect(messagesOf(ATTR_INPUT_MESSAGES)).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'be terse' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ]);
+  });
+
   it('wrapStreamText records the messages and the streamed reply', async () => {
     const model = new MockLanguageModelV3({
       doStream: async () => ({

@@ -46,6 +46,7 @@
 import { type Context, context } from '@opentelemetry/api';
 import type { Telemetry } from 'ai';
 import type { Client } from '../../client.js';
+import type { SystemPrompt } from '../../models/generation.js';
 import { type Message, assistantTextMessage } from '../../models/message.js';
 import type { AgentInvocationRecorder } from '../../recorders/agent.js';
 import { OP_CHAT, OP_GENERATE_CONTENT, type OperationName } from '../../semconv.js';
@@ -66,9 +67,11 @@ import {
   type AiStepStartEvent,
   type AiToolExecutionEndEvent,
   type AiToolExecutionStartEvent,
+  instructionCount,
   mapModelMessages,
   mapProviderPrompt,
   mapStepOutput,
+  systemPromptTexts,
 } from './_map.js';
 import {
   type RequestParams,
@@ -163,6 +166,8 @@ interface OpState {
   options: VercelAdapterOptions;
   /** Request parameters from the start event; each step's span opens with them. */
   request: RequestParams;
+  /** How many system messages the instructions add to the front of a generateObject prompt. */
+  instructionCount: number;
   streamed: boolean;
   steps: Map<number, StepState>;
   latestStep?: StepState;
@@ -237,9 +242,11 @@ class GenaiTelemetry {
         ? this.emitOperationSpan(deriveEvent)
         : this.emitOperationSpan;
 
+    const instructions = event.instructions ?? event.system;
     let agent: AgentInvocationRecorder | undefined;
     if (wantAgent) {
-      const input = this.recordInputs(event) ? mapModelMessages(event.messages ?? []) : undefined;
+      const recordInputs = this.recordInputs(event);
+      const input = recordInputs ? mapModelMessages(event.messages ?? []) : undefined;
       agent = this.client.invokeAgent({
         agentName: options.agentName,
         fallbackAgentName: DEFAULT_AGENT_NAME,
@@ -253,6 +260,7 @@ class GenaiTelemetry {
         metadata: options.metadata,
         parentGenerationIds: options.parentGenerationIds,
         startedAt: this.client.now(),
+        systemPrompt: recordInputs ? systemPromptTexts(instructions) : undefined,
         ...(input && input.length > 0 ? { input } : {}),
       });
     }
@@ -261,6 +269,7 @@ class GenaiTelemetry {
       agent,
       options,
       request: requestParams(event, event.provider),
+      instructionCount: instructionCount(instructions),
       streamed: STREAMED_OPERATIONS.has(event.operationId),
       steps: new Map(),
       tools: new Map(),
@@ -273,8 +282,7 @@ class GenaiTelemetry {
     const op = this.get(event.callId);
     if (!op) return;
     const recordInputs = this.recordInputs(event);
-    const systemPrompt =
-      recordInputs && typeof event.instructions === 'string' ? event.instructions : undefined;
+    const systemPrompt = recordInputs ? systemPromptTexts(event.instructions) : undefined;
     const input = recordInputs ? mapModelMessages(event.messages ?? []) : [];
     this.openStep(
       op,
@@ -293,7 +301,10 @@ class GenaiTelemetry {
     const op = this.get(event.callId);
     if (!op) return;
     const recordInputs = this.recordInputs(event);
-    const { messages, systemPrompt } = mapProviderPrompt(event.promptMessages ?? []);
+    const { messages, systemPrompt } = mapProviderPrompt(
+      event.promptMessages ?? [],
+      op.instructionCount,
+    );
     this.openStep(
       op,
       event.stepNumber ?? 0,
@@ -519,7 +530,7 @@ class GenaiTelemetry {
     model: { provider: string; modelId: string },
     extra: {
       operationName: OperationName;
-      systemPrompt?: string;
+      systemPrompt?: SystemPrompt;
       input: Message[];
       providerOptions?: unknown;
     },

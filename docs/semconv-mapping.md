@@ -120,12 +120,13 @@ On generation spans, token counts of zero are left out. The Claude Agent SDK als
 
 ### Agent-invocation-only
 
-`invoke_agent` spans carry the agent's input and output, under the same content rules as generation spans:
+`invoke_agent` spans carry the agent's input, output and instructions, under the same content rules as generation spans:
 
 | Attribute | Type | Source |
 |---|---|---|
 | `gen_ai.input.messages` | string (JSON) | `AgentInvocationStart.input`, or `recorder.setInput(...)` |
 | `gen_ai.output.messages` | string (JSON) | `recorder.setOutput(...)` |
+| `gen_ai.system_instructions` | string (JSON) | `AgentInvocationStart.systemPrompt`, or `recorder.setSystemPrompt(...)` |
 
 ### Agent-creation-only
 
@@ -183,7 +184,7 @@ Content is written as span attributes in the OTel GenAI 1.37+ structured message
 
 | Attribute | Spans | `no_tool_content` | `full` |
 |---|---|---|---|
-| `gen_ai.system_instructions` | generation | yes | yes |
+| `gen_ai.system_instructions` | generation, `invoke_agent` | yes | yes |
 | `gen_ai.input.messages` | generation, `invoke_agent`, `invoke_workflow` | yes, with tool arguments and results removed | yes |
 | `gen_ai.output.messages` | generation, `invoke_agent`, `invoke_workflow` | yes, with tool arguments and results removed | yes |
 | `gen_ai.tool.definitions` | generation, when the request lists tools (OpenAI Chat Completions and Responses, LangChain, the Vercel AI SDK telemetry integration, the Claude Agent SDK main thread with names only) | `type` and `name` only | adds `description` and `parameters` |
