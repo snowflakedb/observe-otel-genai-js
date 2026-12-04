@@ -161,5 +161,12 @@ describe('messages-schema: toSystemInstructions', () => {
     expect(toSystemInstructions('')).toEqual([]);
     expect(toSystemInstructions('   ')).toEqual([]);
     expect(toSystemInstructions(undefined)).toEqual([]);
+    expect(toSystemInstructions([])).toEqual([]);
+  });
+  it('keeps each entry of a list prompt as its own part, dropping blank ones', () => {
+    expect(toSystemInstructions(['be nice', '  ', 'be brief'])).toEqual([
+      { type: 'text', content: 'be nice' },
+      { type: 'text', content: 'be brief' },
+    ]);
   });
 });

@@ -185,6 +185,7 @@ What gets recorded:
 - Each `chat` and `generate_content` span carries the request parameters its model call used (`temperature`, `maxOutputTokens` and the like), including any `prepareStep` set for that step. `chat` spans also carry the tool definitions sent to the model. Both carry usage, including cache-read, cache-write and reasoning tokens. Spans of `streamText` and `streamObject` carry time to first token.
 - Concurrent calls stay in separate trees.
 - Work inside a tool, such as HTTP calls or a nested `generateText`, nests under that tool's `execute_tool` span. A nested `generateText` gets its own `invoke_agent` span there.
+- Work a step starts outside a tool, such as a nested `generateText` in `repairToolCall` or in `generateText`'s `prepareStep`, nests under the call's `invoke_agent` span. `streamText` runs `prepareStep` before its step starts, so a call there nests under whatever was active when `streamText` was called. This needs an `AsyncLocalStorage` context manager, which `NodeSDK` and `NodeTracerProvider.register()` install. Registering `GenaiContextManager` from `@snowflake/observe-otel-genai/context-manager` instead (`new NodeSDK({ contextManager: new GenaiContextManager() })`) keeps it working without reading the default manager's private field.
 - A failed call marks the `invoke_agent` span as an error, whether the model call failed or something around it, such as `prepareStep`. A model call that fails and then succeeds on retry is not an error.
 - The AI SDK's `telemetry.recordInputs: false` and `recordOutputs: false` drop inputs and outputs, whatever the content capture mode.
 
@@ -216,7 +217,7 @@ for await (const chunk of stream.textStream) {
 
 Each wrapper emits one `chat`, `generate_content` or `embeddings` span with the model, request parameters, usage, finish reason and response id. `wrapStreamText` also records time to first token.
 
-`wrapGenerateText` and `wrapStreamText` also record the system prompt (`instructions` or `system`), the input messages (`prompt` or `messages`) and the final reply, and follow the AI SDK's `telemetry.recordInputs` / `recordOutputs`. The final reply is the last step's model output, so a call that stops on a tool step records the tool call, not the tool's result.
+`wrapGenerateText` and `wrapStreamText` also record the system prompt (`instructions` or `system`, one part per system message), the input messages (`prompt` or `messages`, system messages included when `allowSystemInMessages` lets them in) and the final reply, and follow the AI SDK's `telemetry.recordInputs` / `recordOutputs`. The final reply is the last step's model output, so a call that stops on a tool step records the tool call, not the tool's result.
 
 Limits: `wrapGenerateObject` records no messages, and wrappers emit no `invoke_agent` or `execute_tool` spans.
 
@@ -411,7 +412,7 @@ The workflow attributes are listed in [semconv-mapping.md](semconv-mapping.md#op
 
 ### Agent input and output
 
-When content capture is on, `invoke_agent` spans carry the input of the agent's first model call and the output of its last. On the AI SDK path, the agent's instructions go to `gen_ai.system_instructions` on the `chat` span.
+When content capture is on, `invoke_agent` spans carry the input of the agent's first model call and the output of its last. On the Responses path, the request's `instructions` also go to `gen_ai.system_instructions` on the `invoke_agent` span. The Chat Completions and AI SDK paths send the instructions as a system message in the request, where they can't be told apart from other system messages, so they stay in `gen_ai.input.messages`, on the AI SDK `chat` span too.
 
 With the SDK's `traceIncludeSensitiveData: false`, AI SDK `chat` spans carry no messages or token counts, and agent spans on the AI SDK and Chat Completions paths carry no messages, whatever the content capture mode. The default Responses path still reports its input and output, so agent spans there keep their messages.
 
@@ -520,7 +521,7 @@ await anthropic.messages.create(
 ### What gets recorded
 
 - One `chat` span per `messages.create` call, with `max_tokens`, `temperature`, `top_p` and `stop_sequences`.
-- `system` becomes `gen_ai.system_instructions`; text, thinking, tool-use and tool-result blocks become input and output messages.
+- `system` becomes `gen_ai.system_instructions`, one part per text block; text, thinking, tool-use and tool-result blocks become input and output messages.
 - Usage, including `cache_read_input_tokens` and `cache_creation_input_tokens` as the cache-read and cache-write counts, and `output_tokens_details.thinking_tokens` as the reasoning count. `gen_ai.usage.input_tokens` is Anthropic's `input_tokens`, which leaves cached tokens out.
 - With `stream: true`, time to first token is taken at the first content block, and the final stop reason and output tokens from `message_delta`.
 - Breaking out of a stream before `message_delta` ends the span without an error, with the output read so far. The output token count is left out and the span is marked `genai.usage.is_partial`.
@@ -627,7 +628,7 @@ All spans from one invocation form one trace:
 ### Identity
 
 - **Agent name**: the agent run's `runName`, set with `withConfig({ runName })`, `createAgent({ name })` or a compiled graph's name. Names LangChain fills in when you set none do not count: the runnable's class name, any `Runnable*` name, and `LangGraph` for an unnamed graph. With `LangChainInstrumentation`, a `createAgent` graph is named only by `createAgent({ name })`, as in the Python library: a `runName` given to one call does not rename it. An unnamed one inside another agent gets its own span, named `langchain`, not the outer agent's name. A top-level graph recorded as a workflow uses its name as the workflow name instead, and has no agent name.
-- **Conversation id**: the run's `thread_id`, from `configurable.thread_id` on a LangGraph graph or `metadata.thread_id` on any run. Every span in the run gets it, so all turns of a persisted conversation share one id.
+- **Conversation id**: the run's `thread_id`, from `configurable.thread_id` on a LangGraph graph or `metadata.thread_id` on any run. Every span in the run gets it, so all turns of a persisted conversation share one id. On a run that isn't a LangGraph graph, use `metadata.thread_id`: `configurable.thread_id` works there only with `@langchain/core` before 1.1.40, which copied `configurable` keys into the run metadata.
 - **User id**: the run's `metadata.user_id`.
 
 These are the run's own values, so they win over an enclosing `withX(...)` scope. LangChain has no field for the agent version or the conversation title; use `withAgent(name, version, fn)` or `withConversationTitle(...)` around the call. The version is used only when the scope names the same agent as the run, or the run has no name of its own. Chat, tool and retriever spans under an agent carry its identity.
@@ -721,7 +722,7 @@ invoke_agent <agentName>          one per query() call; claude-agent-sdk when no
 
 - `gen_ai.provider.name` follows the platform the CLI is told to use: `CLAUDE_CODE_USE_BEDROCK` or `CLAUDE_CODE_USE_MANTLE` (`aws.bedrock`), `CLAUDE_CODE_USE_VERTEX` (`gcp.vertex_ai`) or `CLAUDE_CODE_USE_FOUNDRY` (`azure.ai.inference`), else `anthropic`. They are read from `options.env` when you set it (it replaces the CLI's environment), and from the process environment otherwise. As in the CLI, only `1`, `true`, `yes` or `on` count as on.
 - `options.effort` becomes `gen_ai.request.reasoning.level` on the run's `invoke_agent` span and the main thread's `chat` spans.
-- A string or custom (`{ type: 'custom', prompt }`) `options.systemPrompt`, and `options.thinking`, go on the main thread's `chat` spans only; subagents have their own. A preset system prompt is not recorded, since the CLI renders it.
+- A string or custom (`{ type: 'custom', prompt }`) `options.systemPrompt`, and `options.thinking`, go on the main thread's `chat` spans only; subagents have their own. The system prompt also goes on the root `invoke_agent` span as `gen_ai.system_instructions`. A preset system prompt is not recorded, since the CLI renders it.
 - The main thread's `chat` spans list the tools the CLI reports at the start of each turn as `gen_ai.tool.definitions`. The CLI gives only their names, so there are no descriptions or parameters. MCP tools have type `extension`, as on their `execute_tool` spans. The list is fixed for the turn: it includes tools the CLI holds back behind its tool search, and leaves out MCP tools from a server that connects mid-turn until the next turn.
 - A streamed prompt (an async iterable of user messages, passed to `query()` or `streamInput()`) is passed to the SDK unchanged, and the run's input lists every user message. A user message shows up in the `chat` spans' conversation once the SDK has read it, which can be before the call that answers it.
 - After the CLI compacts the conversation, the run and every later `chat` span carry `gen_ai.conversation.compacted`. Later `chat` inputs start after the compaction, since the summary never reaches the process. A `/clear` also starts them over, and ends the compacted flag.

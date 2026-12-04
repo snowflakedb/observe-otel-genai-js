@@ -25,6 +25,7 @@ import {
   ATTR_OUTPUT_MESSAGES,
   ATTR_PROVIDER_NAME,
   ATTR_REQUEST_MODEL,
+  ATTR_SYSTEM_INSTRUCTIONS,
   OP_INVOKE_AGENT,
 } from '../src/semconv.js';
 import { type Harness, createHarness } from './_harness.js';
@@ -80,12 +81,13 @@ describe('AgentInvocationRecorder', () => {
     expect(span?.name).toBe('invoke_agent');
   });
 
-  it('strips input/output messages under metadata_only', async () => {
+  it('strips input/output messages and system instructions under metadata_only', async () => {
     await h.shutdown();
     h = createHarness({ contentCaptureMode: 'metadata_only' });
     const rec = h.client.invokeAgent({
       agentName: 'responder',
       input: [userTextMessage('secret prompt')],
+      systemPrompt: 'secret instructions',
     });
     rec.setOutput([assistantTextMessage('secret answer')]);
     await rec.end();
@@ -93,6 +95,37 @@ describe('AgentInvocationRecorder', () => {
     const [span] = h.spans.getFinishedSpans();
     expect(span?.attributes[ATTR_INPUT_MESSAGES]).toBeUndefined();
     expect(span?.attributes[ATTR_OUTPUT_MESSAGES]).toBeUndefined();
+    expect(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
+  });
+
+  it('records the agent instructions as system_instructions, one part per entry', async () => {
+    const rec = h.client.invokeAgent({
+      agentName: 'translator',
+      systemPrompt: ['You are a language translator.', 'Translate English to French.'],
+      contentCapture: 'no_tool_content',
+    });
+    await rec.end();
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(JSON.parse(span!.attributes[ATTR_SYSTEM_INSTRUCTIONS] as string)).toEqual([
+      { type: 'text', content: 'You are a language translator.' },
+      { type: 'text', content: 'Translate English to French.' },
+    ]);
+  });
+
+  it('setSystemPrompt replaces the seed instructions', async () => {
+    const rec = h.client.invokeAgent({
+      agentName: 'responder',
+      systemPrompt: 'from the seed',
+      contentCapture: 'full',
+    });
+    rec.setSystemPrompt('learned later');
+    await rec.end();
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(JSON.parse(span!.attributes[ATTR_SYSTEM_INSTRUCTIONS] as string)).toEqual([
+      { type: 'text', content: 'learned later' },
+    ]);
   });
 
   it('callback variant auto-parents nested generation spans under the agent span', async () => {

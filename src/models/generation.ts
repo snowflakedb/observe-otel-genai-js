@@ -42,6 +42,13 @@ export interface ToolDefinition {
 }
 
 /**
+ * System instructions sent to the model apart from the chat history. A list
+ * keeps separate system messages or blocks as separate
+ * `gen_ai.system_instructions` parts.
+ */
+export type SystemPrompt = string | readonly string[];
+
+/**
  * `gen_ai.conversation.snapshot_kind` values — describes what view of the
  * conversation the current `input` represents. See blueprint
  * "Reconstructing conversations under pruning".
@@ -95,7 +102,7 @@ export interface GenerationStart extends CallerAttributes {
   mode?: GenerationMode;
   /** Override `gen_ai.operation.name`. Defaults to `chat` for v1. */
   operationName?: OperationName;
-  systemPrompt?: string;
+  systemPrompt?: SystemPrompt;
 
   /**
    * Per-call content-capture override. Resolution order at recording time:
@@ -166,7 +173,7 @@ export interface Generation {
   responseId?: string;
   responseModel?: string;
 
-  systemPrompt?: string;
+  systemPrompt?: SystemPrompt;
 
   // Request controls (carried through for emission at end())
   maxTokens?: number;

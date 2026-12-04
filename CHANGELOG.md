@@ -7,6 +7,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- `invoke_agent` spans carry the agent's instructions as `gen_ai.system_instructions`,
+  as semconv 1.37 allows. Set them with `AgentInvocationStart.systemPrompt` or
+  `recorder.setSystemPrompt(...)`. The Vercel AI SDK integration takes them from the
+  operation's `instructions` (`system` for `generateObject` and `streamObject`),
+  the Claude Agent SDK from a string or custom `systemPrompt` (root span only),
+  and OpenAI Agents from the `instructions` of the agent's first Responses call.
+  They follow the same content capture rules as on `chat` spans.
+- `systemPrompt` (on `GenerationStart`, `Generation` and `AgentInvocationStart`)
+  also takes a list of strings, written as one `gen_ai.system_instructions` part
+  each. The new `SystemPrompt` type is exported.
+- Vercel AI SDK: each step runs with its operation's `invoke_agent` span active,
+  so spans the step starts outside a tool parent under the agent. A nested
+  `generateText` in `repairToolCall`, or in `generateText`'s `prepareStep`, used to
+  parent under whatever was active when the operation started, next to the agent
+  rather than inside it, and its own `invoke_agent` span read as a second turn of
+  the conversation. `streamText` runs `prepareStep` outside the step, so a call
+  there still parents as before. The integration binds the context manager's
+  `AsyncLocalStorage` to the AI SDK's `ai:telemetry` tracing channel while an
+  operation with an `invoke_agent` span is open; it needs Node and an
+  `AsyncLocalStorage` context manager, and otherwise does nothing.
+- `GenaiContextManager` (`@snowflake/observe-otel-genai/context-manager`), an
+  `AsyncLocalStorageContextManager` that exposes its storage. Register it in place
+  of the default one (`new NodeSDK({ contextManager: new GenaiContextManager() })`);
+  the integration also finds the default manager's storage, but only through its
+  private field. It needs `@opentelemetry/context-async-hooks` 2.x or 3.x, a new
+  optional peer dependency.
 - Caller attributes: every start call and integration takes `attributes`,
   written on the span, and `metricAttributes`, added to every metric data point
   the operation records. Keys are written as given, so a tenant or a feature
@@ -36,6 +62,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `deriveOptions` to map the metadata to caller attributes.
 
 ### Fixed
+- `gen_ai.system_instructions` keeps separate system messages as separate parts
+  instead of joining them into one: Anthropic `system` text blocks (joined with
+  `\n` before), and AI SDK system messages (joined with `\n\n` before).
+- Vercel AI SDK: `instructions` / `system` given as a `SystemModelMessage` or a
+  list of them is now recorded. Before, only a plain string was.
+- System messages that are part of the chat history are kept in
+  `gen_ai.input.messages`, as semconv asks, instead of being dropped or moved to
+  `gen_ai.system_instructions`:
+  - Vercel AI SDK: system messages in `prompt` / `messages` (with
+    `allowSystemInMessages`). Only the call's `instructions` / `system` go to
+    `gen_ai.system_instructions`, also on `generateObject` and `streamObject`,
+    which used to move every system message there.
+  - OpenAI Agents, Chat Completions and AI SDK paths: every system message in
+    the request, the agent's instructions included, since they can't be told
+    apart. Before, Chat Completions dropped them, and AI SDK `chat` spans moved
+    them to `gen_ai.system_instructions`.
 - With `@openai/agents` 0.23 or later, a failed `Runner.run()` set `error.type`
   to `_OTHER` on its `invoke_workflow` span and workflow duration metric,
   instead of the error's class, such as `AuthenticationError`. From 0.23 the

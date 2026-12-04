@@ -936,9 +936,11 @@ describe('OpenAIAgentsInstrumentation — real Agent/Runner', () => {
     const agentSpan = only(agentSpans(), 'invoke_agent span');
     expect(parentOf(chat)?.spanContext().spanId).toBe(agentSpan.spanContext().spanId);
     expect(chat.attributes[ATTR_CONVERSATION_ID]).toBe('thread-chat');
-    const input = String(agentSpan.attributes['gen_ai.input.messages']);
-    expect(input).toContain('say hello');
-    expect(input).not.toContain('Be brief.');
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.input.messages']))).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'Be brief.' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'say hello' }] },
+    ]);
+    expect(agentSpan.attributes['gen_ai.system_instructions']).toBeUndefined();
     expect(String(agentSpan.attributes['gen_ai.output.messages'])).toContain('hello from chat');
   });
 
