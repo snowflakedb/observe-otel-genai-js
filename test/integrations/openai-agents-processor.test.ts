@@ -1053,12 +1053,71 @@ describe('GenAIOtelTracingProcessor', () => {
     await processor.onSpanEnd(agent);
     await processor.onTraceEnd(trace);
 
+    const input = [
+      { role: 'system', parts: [{ type: 'text', content: 'Be brief.' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ];
     const chat = only(spansWithOp(OP_CHAT));
-    expect(String(chat.attributes['gen_ai.system_instructions'])).toContain('Be brief.');
-    expect(String(chat.attributes['gen_ai.input.messages'])).not.toContain('Be brief.');
     const agentSpan = only(agentSpans());
-    expect(String(agentSpan.attributes['gen_ai.input.messages'])).toContain('hi');
+    for (const span of [chat, agentSpan]) {
+      expect(span.attributes['gen_ai.system_instructions']).toBeUndefined();
+      expect(JSON.parse(String(span.attributes['gen_ai.input.messages']))).toEqual(input);
+    }
     expect(String(agentSpan.attributes['gen_ai.output.messages'])).toContain('hello');
+  });
+
+  it('records the agent instructions from a Responses model call', async () => {
+    const trace = makeTrace();
+    await processor.onTraceStart(trace);
+    const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' });
+    await processor.onSpanStart(agent);
+    await runSpan(
+      processor,
+      makeSpan(
+        trace.traceId,
+        { type: 'response', _input: 'hi', _response: { instructions: 'Be brief.', output: [] } },
+        { parentId: agent.spanId },
+      ),
+    );
+    await processor.onSpanEnd(agent);
+    await processor.onTraceEnd(trace);
+
+    const agentSpan = only(agentSpans());
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.system_instructions']))).toEqual([
+      { type: 'text', content: 'Be brief.' },
+    ]);
+  });
+
+  it('keeps the system messages of a Chat Completions model call in the agent input', async () => {
+    const trace = makeTrace();
+    await processor.onTraceStart(trace);
+    const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' });
+    await processor.onSpanStart(agent);
+    await runSpan(
+      processor,
+      makeSpan(
+        trace.traceId,
+        {
+          type: 'generation',
+          model: 'gpt-4o',
+          input: [
+            { role: 'system', content: 'Be brief.' },
+            { role: 'user', content: 'hi' },
+          ],
+          output: [{ choices: [{ message: { role: 'assistant', content: 'hello' } }] }],
+        },
+        { parentId: agent.spanId },
+      ),
+    );
+    await processor.onSpanEnd(agent);
+    await processor.onTraceEnd(trace);
+
+    const agentSpan = only(agentSpans());
+    expect(agentSpan.attributes['gen_ai.system_instructions']).toBeUndefined();
+    expect(JSON.parse(String(agentSpan.attributes['gen_ai.input.messages']))).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'Be brief.' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ]);
   });
 
   it('keeps the agent input and output when the run is cut off before the agent ends', async () => {

@@ -102,14 +102,18 @@ describe('LangChainInstrumentation — auto-injection', () => {
     // `_configureSync` returns no manager for the root run and drops the
     // metadata it was handed. The wrapper fabricates a manager, so without the
     // fix the root `invoke_agent` span has no conversation id even though its
-    // children (whose managers LangChain builds normally) do. `thread_id`
-    // arrives via `configurable`, which LangChain promotes into run metadata —
-    // the same shape a LangGraph checkpointer produces.
+    // children (whose managers LangChain builds normally) do. The config is the
+    // shape a LangGraph checkpointer produces: LangGraph copies
+    // `configurable.thread_id` into the run metadata itself, because
+    // `@langchain/core` 1.1.40 and later no longer do.
     const instr = new LangChainInstrumentation({ client: h.client, enabled: false });
     const unpatch = patchLangChain(instr);
     try {
       const echo = RunnableLambda.from((x: unknown) => x);
-      await echo.invoke({ q: 'hello' }, { configurable: { thread_id: 'conv-auto-1' } });
+      await echo.invoke(
+        { q: 'hello' },
+        { configurable: { thread_id: 'conv-auto-1' }, metadata: { thread_id: 'conv-auto-1' } },
+      );
       await awaitAllCallbacks();
       await instr.handler.dispose();
 

@@ -30,7 +30,10 @@
  * enclosing scope, for the synchronous `startSpan` call. Separately,
  * `executeTool` re-activates the `execute_tool` span for the duration of
  * `tool.execute` so auto-instrumented work inside the tool (HTTP/undici, nested
- * `generateText`, …) parents under that span rather than an ambient ancestor.
+ * `generateText`, …) parents under that span rather than an ambient ancestor, and
+ * each step runs with the `invoke_agent` span active (`_step-context.ts`), so work
+ * the step starts outside a tool, such as a nested `generateText` in
+ * `repairToolCall` or `prepareStep`, parents under the agent.
  *
  * Correlation: every lifecycle event carries a `callId`; per-operation state is
  * keyed on it, so concurrent operations stay isolated.
@@ -43,6 +46,7 @@
 import { type Context, context } from '@opentelemetry/api';
 import type { Telemetry } from 'ai';
 import type { Client } from '../../client.js';
+import type { SystemPrompt } from '../../models/generation.js';
 import { type Message, assistantTextMessage } from '../../models/message.js';
 import type { AgentInvocationRecorder } from '../../recorders/agent.js';
 import { OP_CHAT, OP_GENERATE_CONTENT, type OperationName } from '../../semconv.js';
@@ -63,9 +67,11 @@ import {
   type AiStepStartEvent,
   type AiToolExecutionEndEvent,
   type AiToolExecutionStartEvent,
+  instructionCount,
   mapModelMessages,
   mapProviderPrompt,
   mapStepOutput,
+  systemPromptTexts,
 } from './_map.js';
 import {
   type RequestParams,
@@ -76,6 +82,11 @@ import {
   normalizeAiSdkProviderName,
   requestParams,
 } from './_model.js';
+import {
+  type StepContextSource,
+  addStepContextSource,
+  removeStepContextSource,
+} from './_step-context.js';
 
 type GenerationRec = ReturnType<Client['startGeneration']>;
 type ToolRec = ReturnType<Client['startToolExecution']>;
@@ -153,6 +164,8 @@ interface OpState {
   options: VercelAdapterOptions;
   /** Request parameters from the start event; each step's span opens with them. */
   request: RequestParams;
+  /** How many system messages the instructions add to the front of a generateObject prompt. */
+  instructionCount: number;
   streamed: boolean;
   steps: Map<number, StepState>;
   latestStep?: StepState;
@@ -200,6 +213,10 @@ class GenaiTelemetry {
     return this.getClient();
   }
 
+  /** The context an operation's steps run in: its `invoke_agent` span's, if it has one. */
+  private readonly stepContext: StepContextSource = (callId) =>
+    this.get(callId)?.agent?.withActiveContext(() => context.active());
+
   onStart(event: AiOperationStartEvent): void {
     if (!event.operationId) return;
     const deriveEvent: DeriveOptionsEvent = {
@@ -223,9 +240,11 @@ class GenaiTelemetry {
         ? this.emitOperationSpan(deriveEvent)
         : this.emitOperationSpan;
 
+    const instructions = event.instructions ?? event.system;
     let agent: AgentInvocationRecorder | undefined;
     if (wantAgent) {
-      const input = this.recordInputs(event) ? mapModelMessages(event.messages ?? []) : undefined;
+      const recordInputs = this.recordInputs(event);
+      const input = recordInputs ? mapModelMessages(event.messages ?? []) : undefined;
       agent = this.client.invokeAgent({
         agentName: options.agentName,
         fallbackAgentName: DEFAULT_AGENT_NAME,
@@ -239,6 +258,7 @@ class GenaiTelemetry {
         metadata: options.metadata,
         parentGenerationIds: options.parentGenerationIds,
         startedAt: this.client.now(),
+        systemPrompt: recordInputs ? systemPromptTexts(instructions) : undefined,
         ...(input && input.length > 0 ? { input } : {}),
       });
     }
@@ -247,19 +267,20 @@ class GenaiTelemetry {
       agent,
       options,
       request: requestParams(event),
+      instructionCount: instructionCount(instructions),
       streamed: STREAMED_OPERATIONS.has(event.operationId),
       steps: new Map(),
       tools: new Map(),
       closed: false,
     });
+    if (agent) addStepContextSource(this.stepContext);
   }
 
   onStepStart(event: AiStepStartEvent): void {
     const op = this.get(event.callId);
     if (!op) return;
     const recordInputs = this.recordInputs(event);
-    const systemPrompt =
-      recordInputs && typeof event.instructions === 'string' ? event.instructions : undefined;
+    const systemPrompt = recordInputs ? systemPromptTexts(event.instructions) : undefined;
     const input = recordInputs ? mapModelMessages(event.messages ?? []) : [];
     this.openStep(
       op,
@@ -277,7 +298,10 @@ class GenaiTelemetry {
     const op = this.get(event.callId);
     if (!op) return;
     const recordInputs = this.recordInputs(event);
-    const { messages, systemPrompt } = mapProviderPrompt(event.promptMessages ?? []);
+    const { messages, systemPrompt } = mapProviderPrompt(
+      event.promptMessages ?? [],
+      op.instructionCount,
+    );
     this.openStep(
       op,
       event.stepNumber ?? 0,
@@ -499,7 +523,7 @@ class GenaiTelemetry {
     op: OpState,
     stepNumber: number,
     model: { provider: string; modelId: string },
-    extra: { operationName: OperationName; systemPrompt?: string; input: Message[] },
+    extra: { operationName: OperationName; systemPrompt?: SystemPrompt; input: Message[] },
   ): void {
     const seed = {
       model: modelRefFromAi(model),
@@ -588,6 +612,7 @@ class GenaiTelemetry {
     if (op.closed) return;
     op.closed = true;
     this.ops.delete(callId);
+    if (![...this.ops.values()].some((o) => o.agent)) removeStepContextSource(this.stepContext);
     // Close any still-open step/tool recorders (error path or abandoned turn).
     for (const [, step] of op.steps) {
       if (error !== undefined) step.rec.setCallError(error);

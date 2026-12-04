@@ -73,6 +73,24 @@ export function mapGenerationUsage(usage: SdkGenerationUsage | undefined): Token
   };
 }
 
+/** The text of a Responses `Response.instructions`: a string, or input items with text content. */
+export function responseInstructions(
+  response: Record<string, unknown> | undefined,
+): string[] | undefined {
+  const instructions = response?.instructions;
+  if (typeof instructions === 'string') return instructions ? [instructions] : undefined;
+  if (!Array.isArray(instructions)) return undefined;
+  return systemTexts(mapAgentsItems(instructions as Array<Record<string, unknown>>));
+}
+
+/** The text parts of `messages`, one entry per part, for use as system instructions. */
+function systemTexts(messages: readonly Message[]): string[] | undefined {
+  const texts = messages.flatMap((m) =>
+    m.parts.flatMap((p) => (p.kind === 'text' && p.text ? [p.text] : [])),
+  );
+  return texts.length > 0 ? texts : undefined;
+}
+
 /** Maps a Responses-path request input: a bare user string or Agents protocol items. */
 export function mapResponseInput(
   input: string | Array<Record<string, unknown>> | undefined,
