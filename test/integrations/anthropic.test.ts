@@ -34,6 +34,7 @@ import {
 import {
   ATTR_PROVIDER_NAME,
   ATTR_REQUEST_MODEL,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_RESPONSE_ID,
   ATTR_RESPONSE_MODEL,
   ATTR_USAGE_CACHE_READ_INPUT_TOKENS,
@@ -96,6 +97,27 @@ describe('Anthropic adapter — instrumentedMessageCreate', () => {
     expect(span?.attributes[ATTR_USAGE_CACHE_READ_INPUT_TOKENS]).toBe(50);
     expect(span?.attributes[ATTR_USAGE_REASONING_TOKENS]).toBe(3);
     expect(span?.attributes['gen_ai.response.finish_reasons']).toEqual(['end_turn']);
+  });
+
+  it('records output_config.effort as the reasoning level', async () => {
+    const fake = makeFakeAnthropic(async () => ({
+      id: 'msg_effort',
+      model: 'claude-opus-4-5',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'hi back' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }));
+
+    await instrumentedMessageCreate(h.client, fake, {
+      model: 'claude-opus-4-5',
+      max_tokens: 256,
+      messages: [{ role: 'user', content: 'hi' }],
+      output_config: { effort: 'medium' },
+    });
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(span?.attributes[ATTR_REQUEST_REASONING_LEVEL]).toBe('medium');
   });
 
   it('captures input + output messages as structured attributes', async () => {

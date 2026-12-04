@@ -170,6 +170,7 @@ function buildChatSeed(
     seed: params.seed ?? undefined,
     choiceCount: params.n ?? undefined,
     toolChoice: typeof params.tool_choice === 'string' ? params.tool_choice : undefined,
+    reasoningLevel: params.reasoning_effort ?? undefined,
     outputType: outputTypeOf(params.response_format?.type),
     tools: toolDefinitions(params.tools),
     ...server,

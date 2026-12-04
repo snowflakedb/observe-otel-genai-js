@@ -123,6 +123,8 @@ export interface GenerationStart extends CallerAttributes {
   toolChoice?: string;
   thinkingEnabled?: boolean;
   thinkingBudgetTokens?: number;
+  /** Reasoning effort requested (`gen_ai.request.reasoning.level`), as sent to the provider. */
+  reasoningLevel?: string;
 
   /** Requested output modality (`gen_ai.output.type`). */
   outputType?: OutputType;
@@ -187,6 +189,7 @@ export interface Generation {
   toolChoice?: string;
   thinkingEnabled?: boolean;
   thinkingBudgetTokens?: number;
+  reasoningLevel?: string;
 
   outputType?: OutputType;
   serverAddress?: string;

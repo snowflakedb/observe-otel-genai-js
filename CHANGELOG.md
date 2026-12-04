@@ -45,6 +45,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   call, its `execute_tool` spans included. `withMetadata` merges them over the
   instrumentation config's key by key. Under `allow_list` only keys on the list
   are kept, of both. `CallerAttributes` is exported.
+- `gen_ai.request.reasoning.level` on generation spans from the OpenAI,
+  Anthropic and Vercel AI SDK integrations, holding the reasoning effort the
+  request sent: OpenAI `reasoning_effort` or `reasoning.effort`, Anthropic
+  `output_config.effort`, and for the Vercel AI SDK the effort in the model
+  provider's `providerOptions` entry. Before, only the Claude Agent SDK
+  integration recorded it.
 
 ### Deprecated
 - `tags` and `metadata` on the start calls, the generation result, the client

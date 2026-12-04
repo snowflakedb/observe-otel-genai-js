@@ -49,6 +49,7 @@ import {
   ATTR_OUTPUT_MESSAGES,
   ATTR_PROVIDER_NAME,
   ATTR_REQUEST_MAX_TOKENS,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_REQUEST_SEED,
   ATTR_REQUEST_STOP_SEQUENCES,
   ATTR_REQUEST_STREAM,
@@ -430,6 +431,88 @@ describe('genaiTelemetryIntegration', () => {
     await telemetry.onEnd!({ callId: 'c1' });
 
     expect(oneByName(h, 'chat')?.attributes[ATTR_REQUEST_TEMPERATURE]).toBe(0);
+  });
+
+  it('records the effort in providerOptions on each chat span', async () => {
+    registerTelemetry(genaiTelemetryIntegration(h.client));
+    const settings = {
+      prompt: 'hi',
+      providerOptions: { openai: { reasoningEffort: 'low' } },
+    } as const;
+    await generateText({
+      model: new MockLanguageModelV3({
+        provider: 'openai.responses',
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: 'hi' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      ...settings,
+    });
+    await drain(streamText({ model: textStreamModel('hi', 'openai.responses'), ...settings }));
+    await generateObject({
+      model: new MockLanguageModelV3({
+        provider: 'openai.responses',
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: '{"ok":true}' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      schema: z.object({ ok: z.boolean() }),
+      ...settings,
+    });
+
+    const calls = h.spans
+      .getFinishedSpans()
+      .filter((s) => s.attributes[ATTR_OPERATION_NAME] !== 'invoke_agent');
+    expect(calls).toHaveLength(3);
+    for (const span of calls) {
+      expect(span.attributes[ATTR_REQUEST_REASONING_LEVEL], span.name).toBe('low');
+    }
+  });
+
+  it('records no reasoning level for the provider-neutral reasoning setting', async () => {
+    registerTelemetry(genaiTelemetryIntegration(h.client));
+    await drain(streamText({ model: textStreamModel('hi'), prompt: 'hi', reasoning: 'high' }));
+
+    expect(oneByName(h, 'chat')?.attributes).not.toHaveProperty(ATTR_REQUEST_REASONING_LEVEL);
+  });
+
+  it("records the effort in a step's own providerOptions", async () => {
+    const telemetry = genaiTelemetryIntegration(h.client) as Record<
+      string,
+      (e: unknown) => unknown
+    >;
+    const model = { provider: 'anthropic.messages', modelId: 'claude-x' };
+    telemetry.onStart!({
+      callId: 'c1',
+      operationId: 'ai.generateText',
+      ...model,
+      providerOptions: { anthropic: { effort: 'low' } },
+    });
+    telemetry.onStepStart!({
+      callId: 'c1',
+      stepNumber: 0,
+      ...model,
+      messages: [],
+      providerOptions: { anthropic: { effort: 'max' } },
+    });
+    telemetry.onLanguageModelCallStart!({ callId: 'c1', ...model });
+    await telemetry.onStepEnd!({
+      callId: 'c1',
+      stepNumber: 0,
+      content: [],
+      toolCalls: [],
+      toolResults: [],
+      finishReason: 'stop',
+    });
+    await telemetry.onEnd!({ callId: 'c1' });
+
+    expect(oneByName(h, 'chat')?.attributes[ATTR_REQUEST_REASONING_LEVEL]).toBe('max');
   });
 
   it('normalizes provider names on operation and generation spans', async () => {
