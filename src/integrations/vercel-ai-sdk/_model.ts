@@ -82,6 +82,11 @@ export function modelRefFromAi(model: unknown): ModelRef {
   };
 }
 
+/** The model's AI SDK provider id, such as `openai.responses`, before normalization. */
+export function aiProviderId(model: unknown): string | undefined {
+  return (model as { provider?: string } | undefined)?.provider;
+}
+
 export function embedModelRefFromAi(model: unknown): ModelRef {
   // EmbeddingModelV3 (AI SDK v7) has the same surface.
   return modelRefFromAi(model);
@@ -136,6 +141,8 @@ export interface AiCallSettings {
   presencePenalty?: number;
   stopSequences?: unknown;
   seed?: number;
+  /** Keyed by provider, such as `openai` or `anthropic`. */
+  providerOptions?: unknown;
 }
 
 /** A generation's request parameters. */
@@ -148,10 +155,15 @@ export type RequestParams = Pick<
   | 'presencePenalty'
   | 'stopSequences'
   | 'seed'
+  | 'reasoningLevel'
 >;
 
-/** Maps AI SDK call settings to a generation's request parameters. */
-export function requestParams(settings: AiCallSettings): RequestParams {
+/**
+ * Maps AI SDK call settings to a generation's request parameters. `provider` is
+ * the AI SDK provider id, such as `openai.responses`, whose `providerOptions`
+ * entry applies.
+ */
+export function requestParams(settings: AiCallSettings, provider?: string): RequestParams {
   return {
     maxTokens: settings.maxOutputTokens ?? settings.maxTokens,
     temperature: settings.temperature,
@@ -162,5 +174,29 @@ export function requestParams(settings: AiCallSettings): RequestParams {
       ? settings.stopSequences.filter((x): x is string => typeof x === 'string')
       : undefined,
     seed: settings.seed,
+    reasoningLevel: providerOptionsEffort(settings.providerOptions, provider),
   };
+}
+
+/**
+ * The effort in the provider's `providerOptions` entry: `reasoningEffort` for
+ * OpenAI and OpenAI-compatible providers, `effort` for Anthropic, and
+ * `thinkingConfig.thinkingLevel` for Google. The provider-neutral `reasoning`
+ * setting is not read: the AI SDK may round it or turn it into a token budget,
+ * so it is not the value sent to the provider.
+ */
+function providerOptionsEffort(
+  providerOptions: unknown,
+  provider: string | undefined,
+): string | undefined {
+  if (!provider || !isRecord(providerOptions)) return undefined;
+  const options = providerOptions[provider.split('.')[0] ?? provider];
+  if (!isRecord(options)) return undefined;
+  const thinkingConfig = isRecord(options.thinkingConfig) ? options.thinkingConfig : {};
+  const effort = options.reasoningEffort ?? options.effort ?? thinkingConfig.thinkingLevel;
+  return typeof effort === 'string' ? effort : undefined;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }

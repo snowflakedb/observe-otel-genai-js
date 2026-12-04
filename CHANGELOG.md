@@ -52,6 +52,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   their metrics, and on the `chat` spans and token usage `OpenAIInstrumentation`
   records for the run's model calls. Code inside a tool does not get them.
   `DeriveTraceOptions` is exported.
+- `gen_ai.request.reasoning.level` on generation spans from the OpenAI,
+  Anthropic and Vercel AI SDK integrations, holding the reasoning effort the
+  request sent: OpenAI `reasoning_effort` or `reasoning.effort`, Anthropic
+  `output_config.effort`, and for the Vercel AI SDK the effort in the model
+  provider's `providerOptions` entry. Before, only the Claude Agent SDK
+  integration recorded it.
 
 ### Deprecated
 - `tags` and `metadata` on the start calls, the generation result, the client

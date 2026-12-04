@@ -89,6 +89,7 @@ async function runMessageCreate(
     temperature: params.temperature ?? undefined,
     topP: params.top_p ?? undefined,
     stopSequences: params.stop_sequences,
+    reasoningLevel: params.output_config?.effort ?? undefined,
     systemPrompt:
       typeof params.system === 'string'
         ? params.system

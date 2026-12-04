@@ -39,6 +39,7 @@ import {
   ATTR_OPERATION_NAME,
   ATTR_PROVIDER_NAME,
   ATTR_REQUEST_MODEL,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_RESPONSE_ID,
   ATTR_RESPONSE_MODEL,
   ATTR_USAGE_INPUT_TOKENS,
@@ -110,6 +111,26 @@ describe('OpenAI adapter — instrumentedChatCompletion', () => {
     expect(span?.attributes[ATTR_USAGE_INPUT_TOKENS]).toBe(7);
     expect(span?.attributes[ATTR_USAGE_OUTPUT_TOKENS]).toBe(2);
     expect(span?.attributes['gen_ai.response.finish_reasons']).toEqual(['stop']);
+  });
+
+  it('records reasoning_effort as the reasoning level', async () => {
+    const fake = makeFakeOpenAI({
+      chat: async () => ({
+        id: 'chatcmpl-r',
+        model: 'o3',
+        choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'hi' } }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      }),
+    });
+
+    await instrumentedChatCompletion(h.client, fake, {
+      model: 'o3',
+      messages: [{ role: 'user', content: 'hi' }],
+      reasoning_effort: 'high',
+    });
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(span?.attributes[ATTR_REQUEST_REASONING_LEVEL]).toBe('high');
   });
 
   it('captures input + output messages as structured attributes', async () => {

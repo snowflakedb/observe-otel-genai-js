@@ -34,6 +34,7 @@ import {
   ATTR_PROVIDER_NAME,
   ATTR_REQUEST_MODEL,
   ATTR_REQUEST_PRESENCE_PENALTY,
+  ATTR_REQUEST_REASONING_LEVEL,
   ATTR_REQUEST_SEED,
   ATTR_RESPONSE_ID,
   ATTR_RESPONSE_MODEL,
@@ -445,6 +446,27 @@ describe('Vercel AI SDK adapter — wrapGenerateObject', () => {
     const [span] = h.spans.getFinishedSpans();
     expect(span?.attributes[ATTR_REQUEST_SEED]).toBe(7);
     expect(span?.attributes[ATTR_REQUEST_PRESENCE_PENALTY]).toBe(0.5);
+  });
+
+  it("records the effort in the model provider's options as the reasoning level", async () => {
+    const model = new MockLanguageModelV3({
+      provider: 'anthropic.messages',
+      doGenerate: async () => ({
+        content: [{ type: 'text', text: '{"ok":true}' }],
+        finishReason: v7Finish('stop'),
+        usage: v7Usage(1, 1),
+        warnings: [],
+      }),
+    });
+    await wrapGenerateObject(h.client, {
+      model,
+      schema: z.object({ ok: z.boolean() }),
+      prompt: 'hi',
+      providerOptions: { anthropic: { effort: 'low' } },
+    });
+
+    const [span] = h.spans.getFinishedSpans();
+    expect(span?.attributes[ATTR_REQUEST_REASONING_LEVEL]).toBe('low');
   });
 });
 
