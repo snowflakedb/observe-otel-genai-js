@@ -124,6 +124,7 @@ function buildResponsesSeed(
     temperature: p.temperature ?? undefined,
     topP: p.top_p ?? undefined,
     toolChoice: typeof p.tool_choice === 'string' ? p.tool_choice : undefined,
+    reasoningLevel: p.reasoning?.effort ?? undefined,
     // Responses carries the system prompt out of band in `instructions`, which is
     // what `gen_ai.system_instructions` is for. Chat Completions instead rides it
     // inline in `messages` as a system-role turn.

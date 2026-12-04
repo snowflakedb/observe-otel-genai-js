@@ -232,6 +232,7 @@ export class GenerationRecorder extends RecorderBase {
       toolChoice: result.toolChoice ?? seed.toolChoice,
       thinkingEnabled: result.thinkingEnabled ?? seed.thinkingEnabled,
       thinkingBudgetTokens: result.thinkingBudgetTokens ?? seed.thinkingBudgetTokens,
+      reasoningLevel: result.reasoningLevel ?? seed.reasoningLevel,
       input: result.input ?? [],
       output: result.output ?? [],
       tools: result.tools ?? seed.tools ?? [],
