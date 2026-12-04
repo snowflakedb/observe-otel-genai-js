@@ -169,6 +169,39 @@ describe('Anthropic adapter — instrumentedMessageCreate', () => {
     const system = JSON.parse(span!.attributes['gen_ai.system_instructions'] as string);
     expect(system).toEqual([{ type: 'text', content: 'be helpful' }]);
   });
+
+  it('keeps each system text block as its own part', async () => {
+    const fake = makeFakeAnthropic(async () => ({
+      id: 'msg_sys_blocks',
+      model: 'claude',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'ok' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 1, output_tokens: 1 },
+    }));
+
+    await instrumentedMessageCreate(
+      h.client,
+      fake,
+      {
+        model: 'claude',
+        max_tokens: 10,
+        system: [
+          { type: 'text', text: 'be helpful' },
+          { type: 'text', text: 'be brief' },
+        ],
+        messages: [{ role: 'user', content: 'hi' }],
+      },
+      { contentCapture: 'no_tool_content' },
+    );
+
+    const [span] = h.spans.getFinishedSpans();
+    const system = JSON.parse(span!.attributes['gen_ai.system_instructions'] as string);
+    expect(system).toEqual([
+      { type: 'text', content: 'be helpful' },
+      { type: 'text', content: 'be brief' },
+    ]);
+  });
 });
 
 describe('Anthropic adapter — streaming', () => {

@@ -86,6 +86,7 @@ import {
   mapAgentsItems,
   mapGenerationUsage,
   mapResponseInput,
+  responseInstructions,
 } from './_map.js';
 import {
   type SdkAgentSpanData,
@@ -134,8 +135,9 @@ type Recorder = AgentInvocationRecorder | ToolExecutionRecorder | GenerationReco
 interface AgentState {
   readonly name: string;
   readonly recorder: AgentInvocationRecorder;
-  /** Input of the agent's first model call and output of its last one. */
+  /** Input and instructions of the agent's first model call, and output of its last one. */
   input?: Message[];
+  systemPrompt?: string[];
   output?: Message[];
 }
 
@@ -604,6 +606,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
           record.agent,
           mapResponseInput(data._input),
           mapResponsesOutput(data._response?.output),
+          responseInstructions(data._response),
         );
         break;
       }
@@ -632,14 +635,15 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     chat: GenerationRecorder,
     data: SdkGenerationSpanData,
   ): void {
-    const { messages: input, systemPrompt } = mapProviderPrompt(
+    // As on the Chat Completions path, the agent's instructions arrive as a system
+    // message in the history, so every system message stays in the input.
+    const { messages: input } = mapProviderPrompt(
       (data.input ?? []) as unknown as AiProviderMessage[],
     );
     const output = mapAgentsItems(data.output);
     chat.setResult({
       input,
       output,
-      systemPrompt,
       usage: mapGenerationUsage(data.usage),
       stopReason: finishReasonFor(output),
     });
@@ -807,6 +811,7 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
 
 function setAgentResult(agent: AgentState): void {
   if (agent.input) agent.recorder.setInput(agent.input);
+  if (agent.systemPrompt) agent.recorder.setSystemPrompt(agent.systemPrompt);
   if (agent.output) {
     agent.recorder.setOutput(agent.output);
     agent.recorder.setStopReason(finishReasonFor(agent.output));
@@ -827,17 +832,25 @@ function setToolResult(recorder: ToolExecutionRecorder, span: SdkSpan): void {
 /** A `generation` span from `OpenAIChatCompletionsModel`: the request messages and the raw completion. */
 function noteChatCompletionsCall(agent: AgentState | undefined, data: SdkGenerationSpanData): void {
   const completion = data.output?.[0] as { choices?: Array<{ message?: OAMessage }> } | undefined;
+  // The agent's instructions arrive here as a system message in the history, where
+  // they can't be told apart from other system messages, so they stay in the input.
   noteModelCall(
     agent,
-    mapOpenAIInput(data.input).filter((m) => m.role !== 'system'),
+    mapOpenAIInput(data.input),
     mapOpenAIOutputMessage(completion?.choices?.[0]?.message),
   );
 }
 
 /** Keeps the first model input and the last model output seen under an agent. */
-function noteModelCall(agent: AgentState | undefined, input: Message[], output: Message[]): void {
+function noteModelCall(
+  agent: AgentState | undefined,
+  input: Message[],
+  output: Message[],
+  systemPrompt?: string[],
+): void {
   if (!agent) return;
   if (!agent.input && input.length > 0) agent.input = input;
+  if (!agent.systemPrompt && systemPrompt) agent.systemPrompt = systemPrompt;
   if (output.length > 0) agent.output = output;
 }
 

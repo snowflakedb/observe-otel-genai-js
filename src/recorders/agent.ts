@@ -40,6 +40,7 @@ import { type ContentCaptureMode, omitsContent } from '../content/capture.js';
 import { emitAgentContent } from '../content/sink.js';
 import type { HandedDown } from '../context.js';
 import type { AgentCreationStart, AgentInvocationStart } from '../models/agent.js';
+import type { SystemPrompt } from '../models/generation.js';
 import type { Message } from '../models/message.js';
 import {
   ERR_TYPE_PROVIDER_CALL,
@@ -54,6 +55,7 @@ import { RecorderBase, type RecorderHostContext } from './base.js';
 export class AgentInvocationRecorder extends RecorderBase {
   private readonly seed: AgentInvocationStart;
   private inputMessages: Message[] | undefined;
+  private systemPrompt: SystemPrompt | undefined;
   private outputMessages: Message[] | undefined;
   private stopReason: string | undefined;
 
@@ -74,6 +76,11 @@ export class AgentInvocationRecorder extends RecorderBase {
   /** Records the agent's input when it is only known after the span started. Replaces `seed.input`. */
   setInput(messages: Message[]): void {
     this.inputMessages = messages;
+  }
+
+  /** Records the agent's instructions when they are only known after the span started. Replaces `seed.systemPrompt`. */
+  setSystemPrompt(systemPrompt: SystemPrompt): void {
+    this.systemPrompt = systemPrompt;
   }
 
   /**
@@ -118,6 +125,7 @@ export class AgentInvocationRecorder extends RecorderBase {
         this.stopReason,
         this.callError != null,
         mode,
+        this.systemPrompt ?? this.seed.systemPrompt,
       );
     }
     this.applyCallerAttributes();

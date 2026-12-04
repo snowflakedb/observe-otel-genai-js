@@ -32,7 +32,7 @@
  */
 
 import type { Span } from '@opentelemetry/api';
-import type { Generation } from '../models/generation.js';
+import type { Generation, SystemPrompt } from '../models/generation.js';
 import type { Message } from '../models/message.js';
 import type { RetrievalDocument } from '../models/retrieval.js';
 import {
@@ -87,7 +87,8 @@ export function emitGenerationContent(
 
 /**
  * Emits an agent invocation's content onto `span` as structured
- * `gen_ai.input.messages` / `gen_ai.output.messages` attributes. Shares the
+ * `gen_ai.input.messages` / `gen_ai.output.messages` attributes, plus
+ * `gen_ai.system_instructions` when `systemPrompt` is given. Shares the
  * generation size/truncation policy so a configured `maxContentLength` applies
  * uniformly across span types.
  */
@@ -99,6 +100,7 @@ export function emitAgentContent(
   stopReason: string | undefined,
   hadError: boolean,
   mode: ContentCaptureMode,
+  systemPrompt?: SystemPrompt,
 ): void {
   if (!capture.enabled) return;
 
@@ -114,7 +116,9 @@ export function emitAgentContent(
     sanitizedOutput,
     resolveFinishReason(stopReason, hadError),
   );
+  const system = toSystemInstructions(systemPrompt);
 
+  if (system.length > 0) applyStructuredAttribute(span, ATTR_SYSTEM_INSTRUCTIONS, system, capture);
   if (inputMessages.length > 0)
     applyStructuredAttribute(span, ATTR_INPUT_MESSAGES, inputMessages, capture);
   if (outputMessages.length > 0)

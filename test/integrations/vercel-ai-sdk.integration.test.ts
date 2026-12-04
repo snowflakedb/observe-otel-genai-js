@@ -1624,9 +1624,104 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
   it('records the system prompt, tool arguments and tool result by default', async () => {
     await runToolLoop();
     const toolSpan = oneByName(h, 'execute_tool');
-    expect(oneByName(h, 'chat')?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeDefined();
+    expect(byName(h, 'chat')[0]?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeDefined();
+    expect(
+      JSON.parse(String(oneByName(h, 'invoke_agent')?.attributes[ATTR_SYSTEM_INSTRUCTIONS])),
+    ).toEqual([{ type: 'text', content: 'be terse' }]);
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_ARGUMENTS]).toBeDefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_RESULT]).toBeDefined();
+  });
+
+  it('records each system message as its own part on the agent and chat spans', async () => {
+    await drain(
+      streamText({
+        model: toolLoopModel(),
+        instructions: [
+          { role: 'system', content: 'be terse' },
+          { role: 'system', content: 'answer in French' },
+        ],
+        prompt: 'ping please',
+        tools: {
+          ping: tool({ inputSchema: z.object({}), execute: async () => 'pong' }),
+        },
+        stopWhen: (({ steps }: { steps: unknown[] }) => steps.length >= 2) as never,
+      }),
+    );
+
+    const expected = [
+      { type: 'text', content: 'be terse' },
+      { type: 'text', content: 'answer in French' },
+    ];
+    for (const span of [oneByName(h, 'invoke_agent'), ...byName(h, 'chat')]) {
+      expect(JSON.parse(String(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(expected);
+    }
+  });
+
+  it('keeps system messages in the messages list as input on the agent and chat spans', async () => {
+    await generateText({
+      model: new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: 'ok' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      allowSystemInMessages: true,
+      messages: [
+        { role: 'system', content: 'be terse' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    const expected = [
+      { role: 'system', parts: [{ type: 'text', content: 'be terse' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ];
+    for (const span of [oneByName(h, 'invoke_agent'), oneByName(h, 'chat')]) {
+      expect(span?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
+      expect(JSON.parse(String(span?.attributes[ATTR_INPUT_MESSAGES]))).toEqual(expected);
+    }
+  });
+
+  it('splits generateObject instructions from system messages in its messages', async () => {
+    await generateObject({
+      model: new MockLanguageModelV3({
+        doGenerate: async () => ({
+          content: [{ type: 'text', text: '{"ok":true}' }],
+          finishReason: v7Finish('stop'),
+          usage: v7Usage(1, 1),
+          warnings: [],
+        }),
+      }),
+      schema: z.object({ ok: z.boolean() }),
+      instructions: [
+        { role: 'system', content: 'be terse' },
+        { role: 'system', content: 'answer in French' },
+      ],
+      allowSystemInMessages: true,
+      messages: [
+        { role: 'system', content: 'stay polite' },
+        { role: 'user', content: 'hi' },
+      ],
+    });
+
+    const instructions = [
+      { type: 'text', content: 'be terse' },
+      { type: 'text', content: 'answer in French' },
+    ];
+    const agent = oneByName(h, 'invoke_agent');
+    const generateContent = h.spans
+      .getFinishedSpans()
+      .find((s) => s.attributes[ATTR_OPERATION_NAME] === OP_GENERATE_CONTENT);
+    expect(JSON.parse(String(agent?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(instructions);
+    expect(JSON.parse(String(generateContent?.attributes[ATTR_SYSTEM_INSTRUCTIONS]))).toEqual(
+      instructions,
+    );
+    expect(JSON.parse(String(generateContent?.attributes[ATTR_INPUT_MESSAGES]))).toEqual([
+      { role: 'system', parts: [{ type: 'text', content: 'stay polite' }] },
+      { role: 'user', parts: [{ type: 'text', content: 'hi' }] },
+    ]);
   });
 
   it('records the tool definitions each model call is sent', async () => {
@@ -1652,6 +1747,7 @@ describe('genaiTelemetryIntegration recordInputs / recordOutputs', () => {
       expect(chat.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
       expect(chat.attributes[ATTR_TOOL_DEFINITIONS]).toBeUndefined();
     }
+    expect(oneByName(h, 'invoke_agent')?.attributes[ATTR_SYSTEM_INSTRUCTIONS]).toBeUndefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_ARGUMENTS]).toBeUndefined();
     expect(toolSpan?.attributes[ATTR_TOOL_CALL_RESULT]).toBeDefined();
   });

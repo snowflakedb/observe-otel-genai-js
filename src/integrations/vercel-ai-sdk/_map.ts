@@ -193,6 +193,8 @@ export interface AiOperationStartEvent extends AiCallSettings {
   modelId?: string;
   messages?: AiModelMessage[];
   instructions?: unknown;
+  /** generateObject and streamObject carry their instructions here instead of `instructions`. */
+  system?: unknown;
   runtimeContext?: unknown;
 }
 
@@ -265,12 +267,13 @@ export interface AiObjectStepEndEvent {
 
 /**
  * Converts AI SDK `ModelMessage[]` (step input) to observe-otel-genai `Message[]`.
- * System messages are skipped — they ride on the generation seed's `systemPrompt`.
+ * System messages in the list (allowed with `allowSystemInMessages`) are part
+ * of the chat history, so they are kept; `instructions` / `system` arrive apart
+ * from the list and ride on the seed's `systemPrompt`.
  */
 export function mapModelMessages(messages: AiModelMessage[]): Message[] {
   const result: Message[] = [];
   for (const msg of messages) {
-    if (msg.role === 'system') continue;
     const role = normalizeRole(msg.role);
     if (typeof msg.content === 'string') {
       result.push({ role, parts: [textPart(msg.content)] });
@@ -286,9 +289,9 @@ export function mapModelMessages(messages: AiModelMessage[]): Message[] {
 /**
  * Maps AI SDK `ModelMessage[]` (the `streamText` / `generateText` input shape)
  * to observe-otel-genai `Message[]`, suitable for `AgentInvocationStart.input` /
- * `gen_ai.input.messages` on an `invoke_agent` span. System messages are
- * skipped — they belong on the agent/generation `systemPrompt`, not
- * `input.messages`, per the GenAI semantic conventions.
+ * `gen_ai.input.messages` on an `invoke_agent` span. System messages in the
+ * list are kept: the GenAI semantic conventions put instructions that are part
+ * of the chat history in `input.messages`, not `system_instructions`.
  */
 export function toAgentInputMessages(messages: ModelMessage[]): Message[] {
   return mapModelMessages(messages as unknown as AiModelMessage[]);
@@ -402,17 +405,23 @@ export function mapStepOutput(content: AiContentPart[]): Message[] {
 /**
  * Converts an AI SDK provider-format prompt (`LanguageModelV4Prompt`, used by
  * generateObject step events) to observe-otel-genai `Message[]` + `systemPrompt`.
- * The `system` role carries a plain string (returned separately so it rides on
- * the seed's `systemPrompt`); other roles carry provider part arrays.
+ *
+ * The AI SDK puts the call's instructions at the front of this prompt as system
+ * messages, one per entry, ahead of the chat history, which can hold system
+ * messages of its own. The first `instructionCount` messages are returned as
+ * `systemPrompt`; the rest, system messages included, are chat history.
  */
-export function mapProviderPrompt(prompt: AiProviderMessage[]): {
+export function mapProviderPrompt(
+  prompt: AiProviderMessage[],
+  instructionCount = 0,
+): {
   messages: Message[];
-  systemPrompt?: string;
+  systemPrompt?: string[];
 } {
   const messages: Message[] = [];
   const systemChunks: string[] = [];
-  for (const msg of prompt) {
-    if (msg.role === 'system') {
+  for (const [i, msg] of prompt.entries()) {
+    if (i < instructionCount && msg.role === 'system') {
       if (typeof msg.content === 'string') systemChunks.push(msg.content);
       continue;
     }
@@ -427,8 +436,36 @@ export function mapProviderPrompt(prompt: AiProviderMessage[]): {
   }
   return {
     messages,
-    systemPrompt: systemChunks.length > 0 ? systemChunks.join('\n\n') : undefined,
+    systemPrompt: systemChunks.length > 0 ? systemChunks : undefined,
   };
+}
+
+/**
+ * How many system messages an AI SDK `instructions` / `system` value becomes at
+ * the front of the provider prompt: one for a string or message, one per entry
+ * for a list.
+ */
+export function instructionCount(instructions: unknown): number {
+  if (instructions == null) return 0;
+  return Array.isArray(instructions) ? instructions.length : 1;
+}
+
+/**
+ * The text of an AI SDK `instructions` / `system` value: a string, a
+ * `SystemModelMessage`, or a list of them. One entry per system message.
+ */
+export function systemPromptTexts(instructions: unknown): string[] | undefined {
+  const items = Array.isArray(instructions) ? instructions : [instructions];
+  const texts: string[] = [];
+  for (const item of items) {
+    if (typeof item === 'string') {
+      texts.push(item);
+    } else if (item && typeof item === 'object') {
+      const content = (item as { content?: unknown }).content;
+      if (typeof content === 'string') texts.push(content);
+    }
+  }
+  return texts.length > 0 ? texts : undefined;
 }
 
 /** Converts provider-format content parts to observe-otel-genai `Part[]`. */

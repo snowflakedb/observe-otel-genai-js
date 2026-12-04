@@ -393,6 +393,8 @@ describe('Claude Agent SDK adapter: model calls', () => {
     const mainChat = childrenOf(h, findSpan(h, ROOT), CHAT)[0];
     const subChat = childrenOf(h, findSpan(h, 'invoke_agent helper'), CHAT)[0];
     expect(String(attr(mainChat!, 'gen_ai.system_instructions'))).toContain('be brief');
+    expect(String(attr(findSpan(h, ROOT), 'gen_ai.system_instructions'))).toContain('be brief');
+    expect(attr(findSpan(h, 'invoke_agent helper'), 'gen_ai.system_instructions')).toBeUndefined();
     expect(attr(mainChat!, 'gen_ai.request.reasoning.level')).toBe('high');
     expect(attr(mainChat!, 'gen_ai.request.thinking.enabled')).toBe(true);
     expect(attr(mainChat!, 'gen_ai.request.thinking.budget_tokens')).toBe(99);
@@ -460,6 +462,7 @@ describe('Claude Agent SDK adapter: model calls', () => {
       { systemPrompt: preset },
     );
     expect(attr(findSpan(h, CHAT), 'gen_ai.system_instructions')).toBeUndefined();
+    expect(attr(findSpan(h, ROOT), 'gen_ai.system_instructions')).toBeUndefined();
   });
 
   it('leaves out the snapshot output count and infers a tool_use finish', async () => {
