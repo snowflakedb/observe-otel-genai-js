@@ -179,18 +179,35 @@ export function requestParams(settings: AiCallSettings, provider?: string): Requ
 }
 
 /**
+ * `providerOptions` keys that `@ai-sdk/openai` and `@ai-sdk/anthropic` models
+ * read under any provider name, such as `createOpenAI({ name: 'snowflake' })`.
+ */
+const CANONICAL_PROVIDER_KEYS = ['openai', 'anthropic'];
+
+/**
  * The effort in the provider's `providerOptions` entry: `reasoningEffort` for
  * OpenAI and OpenAI-compatible providers, `effort` for Anthropic, and
- * `thinkingConfig.thinkingLevel` for Google. The provider-neutral `reasoning`
- * setting is not read: the AI SDK may round it or turn it into a token budget,
- * so it is not the value sent to the provider.
+ * `thinkingConfig.thinkingLevel` for Google. A provider with a custom name
+ * falls back to the `openai` and then the `anthropic` entry, since the provider
+ * id does not say which package built the model. The provider-neutral
+ * `reasoning` setting is not read: the AI SDK may round it or turn it into a
+ * token budget, so it is not the value sent to the provider.
  */
 function providerOptionsEffort(
   providerOptions: unknown,
   provider: string | undefined,
 ): string | undefined {
   if (!provider || !isRecord(providerOptions)) return undefined;
-  const options = providerOptions[provider.split('.')[0] ?? provider];
+  const key = provider.split('.')[0] ?? provider;
+  const keys = CANONICAL_PROVIDER_KEYS.includes(key) ? [key] : [key, ...CANONICAL_PROVIDER_KEYS];
+  for (const k of keys) {
+    const effort = optionsEffort(providerOptions[k]);
+    if (effort !== undefined) return effort;
+  }
+  return undefined;
+}
+
+function optionsEffort(options: unknown): string | undefined {
   if (!isRecord(options)) return undefined;
   const thinkingConfig = isRecord(options.thinkingConfig) ? options.thinkingConfig : {};
   const effort = options.reasoningEffort ?? options.effort ?? thinkingConfig.thinkingLevel;

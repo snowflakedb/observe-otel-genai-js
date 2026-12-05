@@ -6,6 +6,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Vercel AI SDK: `gen_ai.request.reasoning.level` for a provider with a custom
+  name, such as `createOpenAI({ name: 'snowflake' })`. `@ai-sdk/openai` and
+  `@ai-sdk/anthropic` models read their effort from the `openai` or `anthropic`
+  `providerOptions` entry under any name, so when the provider's own entry has
+  no effort, the integration now falls back to those entries, `openai` first.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added
