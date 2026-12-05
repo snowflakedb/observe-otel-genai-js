@@ -46,6 +46,26 @@ describe('requestParams reasoning level', () => {
     expect(requestParams({ providerOptions }).reasoningLevel).toBeUndefined();
   });
 
+  // createOpenAI({ name: 'snowflake' }) gives `snowflake.responses`, and
+  // createAnthropic({ name: 'snowflake' }) gives `snowflake`.
+  it.each([
+    ['snowflake.responses', { openai: { reasoningEffort: 'low' } }],
+    ['snowflake', { anthropic: { effort: 'low' } }],
+  ])(
+    'records the effort a custom-named %s provider reads from its package key',
+    (provider, options) => {
+      expect(requestParams({ providerOptions: options }, provider).reasoningLevel).toBe('low');
+    },
+  );
+
+  it("prefers a custom-named provider's own options", () => {
+    const providerOptions = {
+      snowflake: { reasoningEffort: 'high' },
+      openai: { reasoningEffort: 'low' },
+    };
+    expect(requestParams({ providerOptions }, 'snowflake.responses').reasoningLevel).toBe('high');
+  });
+
   it('ignores an effort that is not a string', () => {
     const providerOptions = { openai: { reasoningEffort: null } };
     expect(requestParams({ providerOptions }, 'openai.chat').reasoningLevel).toBeUndefined();
