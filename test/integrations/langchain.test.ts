@@ -31,7 +31,12 @@ import { RunnableLambda } from '@langchain/core/runnables';
 import { context, trace } from '@opentelemetry/api';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { withAgent, withConversationId, withUserId } from '../../src/context.js';
+import {
+  withAgent,
+  withContentCaptureMode,
+  withConversationId,
+  withUserId,
+} from '../../src/context.js';
 import { GenAIOtelCallbackHandler } from '../../src/integrations/langchain/index.js';
 import {
   ATTR_AGENT_NAME,
@@ -1544,6 +1549,57 @@ describe('LangChain adapter — chain lifecycle (invoke_agent)', () => {
     expect(h.spans.getFinishedSpans().length).toBe(0);
   });
 
+  describe('payloads of unknown shape', () => {
+    const STATE = { documents: [{ pageContent: 'secret document' }], toolResult: 'secret' };
+
+    /** Runs a chain on `STATE` and returns its input and output messages. */
+    async function runOnState(handler: GenAIOtelCallbackHandler, input: object, output: object) {
+      await handler.handleChainStart!(chainSerialized as never, input as never, 'chain-1');
+      await handler.handleChainEnd!(output as never, 'chain-1');
+      const [span] = h.spans.getFinishedSpans();
+      return [span?.attributes[ATTR_INPUT_MESSAGES], span?.attributes[ATTR_OUTPUT_MESSAGES]];
+    }
+
+    it('are left out under no_tool_content', async () => {
+      const handler = new GenAIOtelCallbackHandler({
+        client: h.client,
+        contentCapture: 'no_tool_content',
+      });
+      expect(await runOnState(handler, STATE, STATE)).toEqual([undefined, undefined]);
+    });
+
+    it('follow the mode of the scope the chain started in', async () => {
+      const handler = new GenAIOtelCallbackHandler({ client: h.client });
+      await withContentCaptureMode('no_tool_content', async () => {
+        await handler.handleChainStart!(chainSerialized as never, STATE as never, 'chain-1');
+      });
+      await handler.handleChainEnd!(STATE as never, 'chain-1');
+      expect(JSON.stringify(h.spans.getFinishedSpans()[0]?.attributes)).not.toContain('secret');
+    });
+
+    it('are recorded as JSON under full', async () => {
+      const handler = new GenAIOtelCallbackHandler({ client: h.client, contentCapture: 'full' });
+      const [input, output] = await runOnState(handler, STATE, STATE);
+      expect(input).toContain('secret document');
+      expect(output).toContain('secret document');
+    });
+
+    it('do not affect known prompt and answer fields under no_tool_content', async () => {
+      const handler = new GenAIOtelCallbackHandler({
+        client: h.client,
+        contentCapture: 'no_tool_content',
+      });
+      const [input, output] = await runOnState(
+        handler,
+        { question: 'why?' },
+        { answer: 'so', context: STATE.documents },
+      );
+      expect(input).toContain('why?');
+      expect(output).toContain('so');
+      expect(output).not.toContain('secret');
+    });
+  });
+
   it('applies handler contentCapture to the invoke_agent span', async () => {
     // A client that captures content makes a bare handler emit agent
     // input/output messages. `contentCapture: 'metadata_only'` on the handler
@@ -2367,7 +2423,7 @@ describe('LangChain adapter — chain input messages on the agent span', () => {
   });
 
   it('falls back to JSON for an unrecognized shape', async () => {
-    const handler = new GenAIOtelCallbackHandler({ client: h.client });
+    const handler = new GenAIOtelCallbackHandler({ client: h.client, contentCapture: 'full' });
     await handler.handleChainStart!(chainSerialized as never, { foo: 42 } as never, 'c1');
     await handler.handleChainEnd!({} as never, 'c1');
 
@@ -2520,7 +2576,7 @@ describe('LangChain adapter — chain output messages on the agent span', () => 
   });
 
   it('falls back to JSON for an unrecognized shape', async () => {
-    const handler = new GenAIOtelCallbackHandler({ client: h.client });
+    const handler = new GenAIOtelCallbackHandler({ client: h.client, contentCapture: 'full' });
     await handler.handleChainStart!(chainSerialized as never, {} as never, 'c1');
     await handler.handleChainEnd!({ foo: 42 } as never, 'c1');
 

@@ -24,6 +24,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `no_tool_content` leaves out the text of an error from a tool or a retriever, on
   its own span and on the parent spans it reaches. The text often repeats the
   arguments or the output. `error.type` and `error.category` are still recorded.
+- LangChain: under `no_tool_content`, a chain or graph input or output that has no
+  `messages`, `input`, `question`, `text` or `output` to read is no longer recorded
+  as JSON, since it can hold tool results and retrieved documents. A string `answer`
+  in the output is still recorded.
 - Trimming content with many small parts, such as tens of thousands of short
   messages, no longer blocks the event loop for seconds. The trimmed output is
   unchanged.

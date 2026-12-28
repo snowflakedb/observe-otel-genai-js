@@ -53,7 +53,8 @@ import type { LLMResult } from '@langchain/core/outputs';
 import type { ChainValues } from '@langchain/core/utils/types';
 
 import type { Client } from '../../client.js';
-import type { ContentCaptureMode } from '../../content/capture.js';
+import { type ContentCaptureMode, resolveContentCaptureMode } from '../../content/capture.js';
+import { contentCaptureModeFromContext } from '../../context.js';
 import type { CallerAttributes } from '../../models/attributes.js';
 import type { ToolDefinition } from '../../models/generation.js';
 import {
@@ -132,6 +133,8 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
     string,
     AgentInvocationRecorder | WorkflowInvocationRecorder
   >();
+  /** Chain recorders that must not record a payload of unknown shape; see {@link allowsChainState}. */
+  private readonly stateWithheld = new WeakSet<object>();
   private readonly retrieverRunMap = new Map<string, RetrievalRecorder>();
 
   /** runId → parentRunId for the whole run tree, including suppressed chains, so
@@ -385,24 +388,40 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
     // an agent of its own, so it must not take the outer agent's name.
     const agentName = name ?? (parentRunId ? DEFAULT_AGENT_NAME : undefined);
 
-    const seed = {
-      input: chainInputToMessages(inputs),
-      ...this.runIdentity(metadata),
-      contentCapture: this.defaults.contentCapture,
-      ...callerAttributesFromOptions(this.defaults),
-    };
-    const rec = this.nested(parentRunId, () =>
-      kind === 'workflow'
-        ? this.client.invokeWorkflow({ workflowName: name, ...seed })
-        : this.client.invokeAgent({
-            agentName,
-            fallbackAgentName: DEFAULT_AGENT_NAME,
-            ...seed,
-            tags: this.defaults.tags,
-            metadata: this.defaults.metadata,
-          }),
+    this.nested(parentRunId, () => {
+      const allowState = this.allowsChainState();
+      const seed = {
+        input: chainInputToMessages(inputs, allowState),
+        ...this.runIdentity(metadata),
+        contentCapture: this.defaults.contentCapture,
+        ...callerAttributesFromOptions(this.defaults),
+      };
+      const rec =
+        kind === 'workflow'
+          ? this.client.invokeWorkflow({ workflowName: name, ...seed })
+          : this.client.invokeAgent({
+              agentName,
+              fallbackAgentName: DEFAULT_AGENT_NAME,
+              ...seed,
+              tags: this.defaults.tags,
+              metadata: this.defaults.metadata,
+            });
+      this.chainRunMap.set(runId, rec);
+      if (!allowState) this.stateWithheld.add(rec);
+    });
+  }
+
+  /**
+   * False under `no_tool_content`, where a chain payload of unknown shape is left out:
+   * it can be a whole graph state, tool results and retrieved documents included.
+   */
+  private allowsChainState(): boolean {
+    const mode = resolveContentCaptureMode(
+      this.defaults.contentCapture,
+      contentCaptureModeFromContext(),
+      this.client.config.contentCaptureMode,
     );
-    this.chainRunMap.set(runId, rec);
+    return mode !== 'no_tool_content';
   }
 
   override async handleChainEnd(output: ChainValues, runId: string): Promise<void> {
@@ -410,7 +429,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
     const rec = this.chainRunMap.get(runId);
     if (!rec) return;
     this.chainRunMap.delete(runId);
-    rec.setOutput(chainOutputToMessages(output));
+    rec.setOutput(chainOutputToMessages(output, !this.stateWithheld.has(rec)));
     await safeEnd(rec);
   }
 
@@ -524,9 +543,10 @@ async function safeEnd(rec: { end(): Promise<void> }): Promise<void> {
  *
  * A `messages` array (LangGraph et al.) uses the `BaseMessage` mapping; a
  * string, or a string `input`/`question`/`text` field, becomes one user
- * message; any other shape is JSON-encoded. Empty input returns `[]`.
+ * message; any other shape is JSON-encoded, or left out unless `allowState`.
+ * Empty input returns `[]`.
  */
-function chainInputToMessages(inputs: ChainValues | undefined): Message[] {
+function chainInputToMessages(inputs: ChainValues | undefined, allowState: boolean): Message[] {
   if (inputs == null) return [];
   if (typeof inputs === 'string') return inputs === '' ? [] : [userTextMessage(inputs)];
   if (typeof inputs !== 'object') return [];
@@ -542,7 +562,7 @@ function chainInputToMessages(inputs: ChainValues | undefined): Message[] {
 
   // Nothing recognizable: fall back to the whole payload, but don't emit a
   // message for an empty one (`{}` / `[]` is noise, not input).
-  if (Object.keys(rec).length === 0) return [];
+  if (!allowState || Object.keys(rec).length === 0) return [];
   let text: string;
   try {
     text = JSON.stringify(inputs);
@@ -560,14 +580,15 @@ function chainInputToMessages(inputs: ChainValues | undefined): Message[] {
  * captured as input. Once `messages` is present we never JSON-encode the rest
  * of the graph state (empty / unrenderable → `[]`). Otherwise a string, or a
  * string `output`/`text` field, becomes one assistant message; any other shape
- * is JSON-encoded. Empty output returns `[]`.
+ * is JSON-encoded, or without `allowState` reduced to its string
+ * `answer`, if any. Empty output returns `[]`.
  *
  * Tool results are never output. When the graph ends on tool messages (a
  * `returnDirect` tool, an interrupt after the tools node) the answer is the AI
  * message that requested them, and a chain that returns a bare `ToolMessage` has
  * no model output.
  */
-function chainOutputToMessages(output: ChainValues | undefined): Message[] {
+function chainOutputToMessages(output: ChainValues | undefined, allowState: boolean): Message[] {
   if (output == null) return [];
   if (typeof output === 'string') return output === '' ? [] : [assistantTextMessage(output)];
   if (typeof output !== 'object') return [];
@@ -587,12 +608,13 @@ function chainOutputToMessages(output: ChainValues | undefined): Message[] {
     return end > 0 && lcMessageType(last) === 'ai' ? mapBaseMessages([last]) : [];
   }
 
-  const candidate = rec.output ?? rec.text;
+  // Without the JSON fallback, `answer` (as retrieval chains return it) would be lost.
+  const candidate = rec.output ?? rec.text ?? (allowState ? undefined : rec.answer);
   if (typeof candidate === 'string') {
     return candidate === '' ? [] : [assistantTextMessage(candidate)];
   }
 
-  if (Object.keys(rec).length === 0) return [];
+  if (!allowState || Object.keys(rec).length === 0) return [];
   let text: string;
   try {
     text = JSON.stringify(output);
