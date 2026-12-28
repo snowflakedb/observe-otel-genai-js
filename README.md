@@ -60,7 +60,7 @@ Create the `Client` after the OpenTelemetry SDK starts (`sdk.start()`), and regi
 | Mode | What is recorded |
 |---|---|
 | `metadata_only` (default) | no content |
-| `no_tool_content` | prompts and completions, but no tool arguments or results |
+| `no_tool_content` | prompts and completions, but no tool arguments, results or error text |
 | `full` | all content, including tool arguments and results |
 | `allow_list` | no content, and only the attributes on a fixed, reviewed list; see [content-retention.md](docs/content-retention.md) |
 

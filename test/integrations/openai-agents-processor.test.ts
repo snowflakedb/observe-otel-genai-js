@@ -23,6 +23,7 @@
  * the payload that tells the AI SDK path from the OpenAI one.
  */
 
+import { ToolCallError } from '@openai/agents-core';
 import {
   SpanKind,
   SpanStatusCode,
@@ -422,6 +423,29 @@ describe('GenAIOtelTracingProcessor', () => {
     expect(workflow.attributes[ATTR_ERROR_TYPE]).toBe('BoomError');
     expect(workflow.attributes[ATTR_ERROR_CATEGORY]).toBe('sdk_error');
     expect(only(spansWithOp(OP_INVOKE_WORKFLOW)).attributes[ATTR_ERROR_CATEGORY]).toBe('sdk_error');
+  });
+
+  it.each([
+    ['no_tool_content', 'ToolCallError'],
+    ['full', 'Failed to run function tools: Error: secret'],
+  ] as const)('writes the workflow status of a tool failure under %s', async (mode, expected) => {
+    await h.shutdown();
+    h = createHarness({ contentCaptureMode: mode });
+    processor = new GenAIOtelTracingProcessor({ client: h.client });
+    const error = new ToolCallError(
+      'Failed to run function tools: Error: secret',
+      new Error('secret'),
+    );
+    const trace = makeTrace({ name: 'failed-run' });
+    const agent = makeSpan(trace.traceId, { type: 'agent', name: 'a' }, { endedAt: null });
+    await processor.onTraceStart(trace);
+    await processor.onSpanStart(agent);
+    await processor.failTrace(trace.traceId, error);
+
+    expect(only(spansWithOp(OP_INVOKE_WORKFLOW)).status.message).toBe(expected);
+    const exported = JSON.stringify(h.spans.getFinishedSpans().map((s) => [s.status, s.events]));
+    expect(exported.includes('secret')).toBe(mode === 'full');
+    expect(h.spans.getFinishedSpans()).toHaveLength(2);
   });
 
   it('ends the workflow span of a run ended by a resume, the trace cap, or stop()', async () => {

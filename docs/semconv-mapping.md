@@ -172,7 +172,7 @@ Default `error.type` by span:
 
 An integration can replace the default with a more precise name through `recorder.setErrorType(...)`. The OpenAI Agents integration does this with the SDK's own error class (for example `InputGuardrailTripwireTriggered`), but only for class-like names ending in `Error`, `Exception`, or `TripwireTriggered`. Free-form error text never becomes `error.type`, so it cannot blow up metric cardinality.
 
-A failed span also gets status `ERROR` and an `exception` event. Under `metadata_only`, a failed call records no exception event and the status message is just the error category.
+A failed span also gets status `ERROR` and an `exception` event. Under `metadata_only`, a failed call records no exception event and the status message is just the error category. `no_tool_content` does the same for an error from a tool or a retriever, on that span and on every parent span the same error reaches. If your code copies the error's text into a new error, set the original as its `cause` so the new one is recognized.
 
 ### Span links
 

@@ -484,7 +484,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
     }
     this.llmRunMap.clear();
     for (const rec of this.toolRunMap.values()) {
-      rec.setExecError(err);
+      rec.setEnclosingError(err);
       await safeEnd(rec);
     }
     this.toolRunMap.clear();
@@ -494,7 +494,7 @@ export class GenAIOtelCallbackHandler extends BaseCallbackHandler {
     }
     this.chainRunMap.clear();
     for (const rec of this.retrieverRunMap.values()) {
-      rec.setCallError(err);
+      rec.setEnclosingError(err);
       await safeEnd(rec);
     }
     this.retrieverRunMap.clear();

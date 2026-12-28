@@ -30,6 +30,7 @@ import {
   omitsContent,
 } from '../content/capture.js';
 import type { HandedDown } from '../context.js';
+import { markToolError } from '../errors/tool-error.js';
 import type { ToolExecutionEnd, ToolExecutionStart } from '../models/tool.js';
 import {
   ATTR_CONVERSATION_TITLE,
@@ -82,6 +83,17 @@ export class ToolExecutionRecorder extends RecorderBase {
   /** Alias for `setCallError` that reads more naturally for tool executions. */
   setExecError(err: unknown): void {
     this.setCallError(err);
+  }
+
+  /** Also marks the error, so `no_tool_content` leaves its text out of every span it reaches. */
+  override setCallError(err: unknown): void {
+    markToolError(err);
+    super.setCallError(err);
+  }
+
+  /** The error is this tool's own, so this holds for a thrown string too. */
+  protected override withholdsErrorText(_err: unknown, mode: ContentCaptureMode): boolean {
+    return mode === 'no_tool_content';
   }
 
   protected async finalize(): Promise<void> {

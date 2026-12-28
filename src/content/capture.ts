@@ -31,7 +31,7 @@ import type { Span } from '@opentelemetry/api';
  *  - `default`         → fall through to the next level (per-recorder → client default).
  *  - `full`            → include all content (prompts, completions, tool args/results).
  *  - `no_tool_content` → include prompts and completions, but strip tool args/results
- *                        and retrieval query/documents.
+ *                        and retrieval query/documents, and the error text of both.
  *  - `metadata_only`   → strip ALL content; only structured metadata remains.
  *                        An unset or `default` client mode means this.
  *  - `allow_list`      → strip ALL content like `metadata_only`, and also drop every
