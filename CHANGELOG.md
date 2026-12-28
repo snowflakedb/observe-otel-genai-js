@@ -21,6 +21,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An unknown or empty content capture mode, such as a typo in an environment
   variable, now records no content and logs a warning when it is set on the
   `Client`. It used to record all content.
+- `no_tool_content` leaves out the text of an error from a tool or a retriever, on
+  its own span and on the parent spans it reaches. The text often repeats the
+  arguments or the output. `error.type` and `error.category` are still recorded.
 - Trimming content with many small parts, such as tens of thousands of short
   messages, no longer blocks the event loop for seconds. The trimmed output is
   unchanged.

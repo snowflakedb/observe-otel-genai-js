@@ -42,6 +42,7 @@ import { type HandedDown, contentCaptureModeFromContext, setScope } from '../con
 import type { ErrorClassifier } from '../errors/classify.js';
 import { classifyError } from '../errors/classify.js';
 import { serializeError } from '../errors/serialize.js';
+import { isToolError } from '../errors/tool-error.js';
 import type { GenAIMetrics } from '../metrics/histograms.js';
 import {
   ATTR_ERROR_CATEGORY,
@@ -174,6 +175,16 @@ export abstract class RecorderBase {
 
   /** Stores a provider/runtime call error to surface on the span at end(). */
   setCallError(err: unknown): void {
+    this.setEnclosingError(err);
+  }
+
+  /**
+   * Like {@link setCallError}, for work cut short because the operation around it
+   * failed. The error is not this span's own, so it is not marked as a tool's.
+   *
+   * @internal
+   */
+  setEnclosingError(err: unknown): void {
     if (err == null) return;
     this.callError = err;
   }
@@ -273,7 +284,8 @@ export abstract class RecorderBase {
     }
     const classifier = this.host.errorClassifier ?? classifyError;
     const category = (classifier(err) || ERR_CATEGORY_SDK) as ErrorCategory;
-    const statusMessage = stripped ? category : serializeError(err);
+    const withheld = stripped || this.withholdsErrorText(err, this.resolveContentCapture().mode);
+    const statusMessage = withheld ? category : serializeError(err);
     return {
       errorType: this.errorTypeOverride ?? defaultType,
       errorCategory: category,
@@ -281,14 +293,19 @@ export abstract class RecorderBase {
     };
   }
 
+  /** True when `no_tool_content` must leave out the text of `err`, which came from a tool. */
+  protected withholdsErrorText(err: unknown, mode: ContentCaptureMode): boolean {
+    return mode === 'no_tool_content' && isToolError(err);
+  }
+
   /**
    * Records the call's error as an exception event, except under
-   * `metadata_only`. Under `allow_list` the event is kept, and the
+   * `metadata_only`, or `no_tool_content` when it came from a tool. Under `allow_list` the event is kept, and the
    * `AllowListSpan` reduces it to `exception.type`.
    */
   protected recordExceptionIfAny(err: unknown, mode: ContentCaptureMode): void {
     if (err == null) return;
-    if (mode === 'metadata_only') return;
+    if (mode === 'metadata_only' || this.withholdsErrorText(err, mode)) return;
     try {
       this.span.recordException(recordedException(err));
     } catch {

@@ -48,7 +48,7 @@ The Vercel AI SDK adapter ignores a `contentCapture` option, so use a scope or t
 | Mode | What is recorded |
 |---|---|
 | `metadata_only` (default) | no content on any span |
-| `no_tool_content` | prompts and completions; no tool arguments or results, no retrieval query or documents |
+| `no_tool_content` | prompts and completions; no tool arguments, results or error text, no retrieval query, documents or error text |
 | `full` | all content, including tool arguments and results and retrieval content |
 | `allow_list` | no content, and only attributes on a fixed list; see [content-retention.md](content-retention.md) |
 

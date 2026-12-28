@@ -775,7 +775,8 @@ class AgentRun {
     // End the child first, so it does not outlive its parent.
     if (tool.subagent) this.finishSubagent(tool.subagent, response, error);
     if (response !== undefined) tool.rec.setResult({ result: response });
-    if (error) tool.rec.setExecError(error);
+    // Fixed text, or the error that broke the run; never the tool's own output.
+    if (error) tool.rec.setEnclosingError(error);
     void tool.rec.end();
   }
 

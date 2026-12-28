@@ -26,6 +26,7 @@ import type { Span } from '@opentelemetry/api';
 import { type ContentCaptureMode, omitsContent } from '../content/capture.js';
 import { emitRetrievalContent } from '../content/sink.js';
 import type { HandedDown } from '../context.js';
+import { markToolError } from '../errors/tool-error.js';
 import type { RetrievalDocument, RetrievalResult, RetrievalStart } from '../models/retrieval.js';
 import { ERR_TYPE_PROVIDER_CALL, OP_RETRIEVAL } from '../semconv.js';
 import { applyRetrievalAttributes } from '../spans/attributes.js';
@@ -56,6 +57,17 @@ export class RetrievalRecorder extends RecorderBase {
 
   setDocuments(documents: RetrievalDocument[]): void {
     this.setResult({ documents });
+  }
+
+  /** Also marks the error, so `no_tool_content` leaves its text out of every span it reaches. */
+  override setCallError(err: unknown): void {
+    markToolError(err);
+    super.setCallError(err);
+  }
+
+  /** The error is this retrieval's own, so this holds for a thrown string too. */
+  protected override withholdsErrorText(_err: unknown, mode: ContentCaptureMode): boolean {
+    return mode === 'no_tool_content';
   }
 
   protected async finalize(): Promise<void> {

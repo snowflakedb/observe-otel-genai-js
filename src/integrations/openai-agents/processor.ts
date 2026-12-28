@@ -55,6 +55,7 @@ import {
 } from '../../content/capture.js';
 import { contentCaptureModeFromContext, userIdFromContext } from '../../context.js';
 import { ERROR_CLASS_NAME, classifyError, errorClassName } from '../../errors/classify.js';
+import { isToolError } from '../../errors/tool-error.js';
 import type { CallerAttributes } from '../../models/attributes.js';
 import type { GenerationStart } from '../../models/generation.js';
 import type { Message } from '../../models/message.js';
@@ -749,9 +750,11 @@ export class GenAIOtelTracingProcessor implements SdkTracingProcessor {
     if (errorType) {
       span.setAttribute(ATTR_ERROR_TYPE, errorType);
       span.setAttribute(ATTR_ERROR_CATEGORY, errorCategory);
+      const withheld =
+        omitsContent(trace.mode) || (trace.mode === 'no_tool_content' && isToolError(error));
       span.setStatus({
         code: SpanStatusCode.ERROR,
-        message: omitsContent(trace.mode) ? errorType : errorMessage(error),
+        message: withheld ? errorType : errorMessage(error),
       });
     }
 

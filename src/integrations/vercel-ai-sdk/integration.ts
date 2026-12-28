@@ -633,7 +633,7 @@ class GenaiTelemetry {
       await end(step.rec);
     }
     for (const [, rec] of op.tools) {
-      if (error !== undefined) rec.setExecError(error);
+      if (error !== undefined) rec.setEnclosingError(error);
       await end(rec);
     }
     if (op.agent) {
