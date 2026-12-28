@@ -6,6 +6,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Content attributes are capped at 1,048,576 characters each by default. Longer
+  content is trimmed and marked with `.truncated` and `.original_size_bytes`.
+  Releases 0.1.0 to 0.3.0 had no default cap. `DEFAULT_MAX_CONTENT_LENGTH` changes
+  from 32,768 to this value and is now applied by default. Set
+  `contentCapture: { maxContentLength: 0 }` to turn the cap off, or another value
+  to change it. Nothing changes under the default `metadata_only` mode, which
+  records no content.
+- `ClientConfig.contentCapture` accepts a partial object, so
+  `{ maxContentLength: 8192 }` is enough; unset fields keep their defaults.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

@@ -64,6 +64,8 @@ Create the `Client` after the OpenTelemetry SDK starts (`sdk.start()`), and regi
 | `full` | all content, including tool arguments and results |
 | `allow_list` | no content, and only the attributes on a fixed, reviewed list; see [content-retention.md](docs/content-retention.md) |
 
+Each content attribute is capped at 1,048,576 characters. To change the cap, set `contentCapture: { maxContentLength: <characters> }` on the `Client`; `0` turns it off.
+
 Content often holds personal data. To set the mode for a single call, or to redact fields before export, see [Content capture](docs/integrations.md#content-capture).
 
 ## Documentation
