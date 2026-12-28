@@ -17,7 +17,7 @@
 
 import type { Meter, Tracer } from '@opentelemetry/api';
 import type { ContentCapture, ContentCaptureMode } from './content/capture.js';
-import { defaultContentCapture } from './content/capture.js';
+import { defaultContentCapture, isContentCaptureMode } from './content/capture.js';
 import type { ErrorClassifier } from './errors/classify.js';
 /**
  * Optional logger interface. Compatible with `console` so most users can pass
@@ -96,7 +96,8 @@ export interface ClientConfig {
    * Default content-capture mode. Resolution order at recording time:
    *   per-call → context → this default.
    * Unset, or `default`, means `metadata_only`: no content is emitted unless
-   * the caller opts in with `no_tool_content` or `full`.
+   * the caller opts in with `no_tool_content` or `full`. An unknown value also
+   * records no content, and logs a warning.
    */
   contentCaptureMode?: ContentCaptureMode;
   /** Content size cap and truncation. Fields left unset keep their defaults. */
@@ -181,16 +182,23 @@ export function defaultConfig(): ResolvedClientConfig {
 export function resolveConfig(input?: ClientConfig): ResolvedClientConfig {
   const base = defaultConfig();
   if (!input) return base;
+  const logger = input.logger ?? base.logger;
+  const contentCaptureMode = input.contentCaptureMode ?? base.contentCaptureMode;
+  if (!isContentCaptureMode(contentCaptureMode)) {
+    logger.warn(
+      `observe-otel-genai: unknown contentCaptureMode ${JSON.stringify(contentCaptureMode)}; no content will be recorded`,
+    );
+  }
   return {
     tracer: input.tracer,
     meter: input.meter,
     now: input.now ?? base.now,
-    logger: input.logger ?? base.logger,
+    logger,
     agentName: input.agentName ?? base.agentName,
     agentVersion: input.agentVersion ?? base.agentVersion,
     userId: input.userId ?? base.userId,
     tags: { ...base.tags, ...(input.tags ?? {}) },
-    contentCaptureMode: input.contentCaptureMode ?? base.contentCaptureMode,
+    contentCaptureMode,
     contentCapture: { ...base.contentCapture, ...(input.contentCapture ?? {}) },
     errorClassifier: input.errorClassifier,
     embeddingCapture: { ...base.embeddingCapture, ...(input.embeddingCapture ?? {}) },

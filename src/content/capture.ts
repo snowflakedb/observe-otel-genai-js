@@ -181,6 +181,19 @@ export function applyContentAttribute(
   }
 }
 
+const CONTENT_CAPTURE_MODES: Record<ContentCaptureMode, true> = {
+  default: true,
+  full: true,
+  no_tool_content: true,
+  metadata_only: true,
+  allow_list: true,
+};
+
+/** True when `value` is one of the {@link ContentCaptureMode} values. */
+export function isContentCaptureMode(value: unknown): value is ContentCaptureMode {
+  return typeof value === 'string' && Object.hasOwn(CONTENT_CAPTURE_MODES, value);
+}
+
 /** True for the modes that leave all content out: `metadata_only` and `allow_list`. */
 export function omitsContent(mode: ContentCaptureMode): boolean {
   return mode === 'metadata_only' || mode === 'allow_list';
@@ -189,15 +202,14 @@ export function omitsContent(mode: ContentCaptureMode): boolean {
 /**
  * Resolves the effective capture mode given a per-call override, an ambient
  * context value, and a client-level default. `default` falls through, ending
- * at `metadata_only`.
+ * at `metadata_only`. A value that is not a mode, such as a typo in an
+ * environment variable, also means `metadata_only`, so it never records content.
  */
 export function resolveContentCaptureMode(
   perCall: ContentCaptureMode | undefined,
   context: ContentCaptureMode | undefined,
   clientDefault: ContentCaptureMode,
 ): ContentCaptureMode {
-  if (perCall && perCall !== 'default') return perCall;
-  if (context && context !== 'default') return context;
-  if (clientDefault === 'default') return 'metadata_only';
-  return clientDefault;
+  const mode = [perCall, context, clientDefault].find((m) => m && m !== 'default');
+  return mode && isContentCaptureMode(mode) ? mode : 'metadata_only';
 }

@@ -15,9 +15,10 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/config.js';
 import {
+  type ContentCaptureMode,
   DEFAULT_MAX_CONTENT_LENGTH,
   defaultContentCapture,
   resolveContentCaptureMode,
@@ -72,6 +73,43 @@ describe('content capture mode resolution', () => {
   });
   it('default mode falls through to metadata_only', () => {
     expect(resolveContentCaptureMode('default', undefined, 'default')).toBe('metadata_only');
+  });
+
+  const unknown = ['', 'metadata-only', 'FULL', 'toString'] as unknown as ContentCaptureMode[];
+
+  it.each(unknown)('an unknown client mode %j means metadata_only', (mode) => {
+    expect(resolveContentCaptureMode(undefined, undefined, mode)).toBe('metadata_only');
+  });
+
+  it('an unknown per-call or context mode does not fall through to a wider one', () => {
+    const typo = 'metadata-only' as ContentCaptureMode;
+    expect(resolveContentCaptureMode(typo, 'full', 'full')).toBe('metadata_only');
+    expect(resolveContentCaptureMode(undefined, typo, 'full')).toBe('metadata_only');
+  });
+
+  it.each(unknown)('resolveConfig warns about an unknown mode %j', (mode) => {
+    const warn = vi.fn();
+    resolveConfig({ contentCaptureMode: mode, logger: { warn } });
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('resolveConfig does not warn about a known or unset mode', () => {
+    const warn = vi.fn();
+    resolveConfig({ contentCaptureMode: 'allow_list', logger: { warn } });
+    resolveConfig({ logger: { warn } });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('records no content when the client mode is unknown', async () => {
+    const h = createHarness({ contentCaptureMode: 'metadata-only' as ContentCaptureMode });
+    const rec = h.client.startToolExecution({ toolName: 'lookup' });
+    rec.setResult({ arguments: { q: 'secret' }, result: 'secret' });
+    rec.setExecError(new Error('secret'));
+    await rec.end();
+    expect(
+      JSON.stringify(h.spans.getFinishedSpans().map((s) => [s.attributes, s.status, s.events])),
+    ).not.toContain('secret');
+    await h.shutdown();
   });
 });
 

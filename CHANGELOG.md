@@ -18,6 +18,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `{ maxContentLength: 8192 }` is enough; unset fields keep their defaults.
 
 ### Fixed
+- An unknown or empty content capture mode, such as a typo in an environment
+  variable, now records no content and logs a warning when it is set on the
+  `Client`. It used to record all content.
 - Trimming content with many small parts, such as tens of thousands of short
   messages, no longer blocks the event loop for seconds. The trimmed output is
   unchanged.
