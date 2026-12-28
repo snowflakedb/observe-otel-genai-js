@@ -17,6 +17,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `ClientConfig.contentCapture` accepts a partial object, so
   `{ maxContentLength: 8192 }` is enough; unset fields keep their defaults.
 
+### Fixed
+- Trimming content with many small parts, such as tens of thousands of short
+  messages, no longer blocks the event loop for seconds. The trimmed output is
+  unchanged.
+
 ## [0.3.0] - 2026-12-04
 
 ### Added

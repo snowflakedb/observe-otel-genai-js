@@ -170,6 +170,35 @@ describe('content on span attributes', () => {
     expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.original_size_bytes`]).toBeGreaterThan(500);
   });
 
+  it('trims a very long list of short messages without blocking', async () => {
+    await h.shutdown();
+    h = createHarness({ contentCaptureMode: 'full' });
+    const count = 30_000;
+    const rec = h.client.startGeneration({ model: { provider: 'openai', name: 'm' } });
+    rec.setResult({
+      input: Array.from({ length: count }, () => ({
+        role: 'user' as const,
+        parts: [{ kind: 'text' as const, text: 'hi' }],
+      })),
+    });
+    const startedAt = performance.now();
+    await rec.end();
+    // Takes about 0.2 s. Encoding the whole list again for each dropped message
+    // took over 40 s.
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+
+    const [span] = h.spans.getFinishedSpans();
+    const encoded = span!.attributes[ATTR_INPUT_MESSAGES] as string;
+    expect(encoded.length).toBeLessThanOrEqual(DEFAULT_MAX_CONTENT_LENGTH);
+    const kept = JSON.parse(encoded) as unknown[];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(count);
+    // One more message would not have fit.
+    const messageLength = JSON.stringify(kept[0]).length + 1;
+    expect(encoded.length + messageLength).toBeGreaterThan(DEFAULT_MAX_CONTENT_LENGTH);
+    expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.truncated`]).toBe(true);
+  }, 60_000);
+
   it('drops the parameters schema but keeps type, name and description when that fits', async () => {
     // Tier 1: shed the large optional schema wholesale (never keyword-mutated)
     // and keep the smaller description alongside the required type + name.
