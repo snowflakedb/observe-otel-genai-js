@@ -24,11 +24,11 @@
  * when the SDK does not support complex (nested) attribute values — which is
  * the case for OpenTelemetry JS today — so the values are JSON-encoded here.
  *
- * Size policy: by default there is no cap (matching OTel's own unbounded
- * attribute-value default). When a finite `maxContentLength` is configured, the
- * encoded value is trimmed to fit while staying valid JSON — long string leaves
- * (message text, tool arguments/results) are shortened in place so the message
- * structure is preserved and the attribute remains parseable.
+ * Size policy: when the encoded value is longer than `maxContentLength`
+ * (`DEFAULT_MAX_CONTENT_LENGTH` unless changed), it is trimmed to fit while
+ * staying valid JSON — long string leaves (message text, tool
+ * arguments/results) are shortened in place so the message structure is
+ * preserved and the attribute remains parseable.
  */
 
 import type { Span } from '@opentelemetry/api';
@@ -305,8 +305,27 @@ function truncateToolDefinitionsToFit(
   if (fits()) return { json: JSON.stringify(defs), originalSizeBytes };
 
   // 3) Last resort: drop whole definitions from the end, down to [].
-  while (defs.length > 0 && JSON.stringify(defs).length > cap) defs.pop();
+  dropElementsToFit(defs, cap, true);
   return { json: JSON.stringify(defs), originalSizeBytes };
+}
+
+/**
+ * Removes whole elements from `arr` (the end when `fromEnd`, else the front)
+ * until its JSON fits `cap`. Each element is encoded once and the total is kept
+ * as a running sum, so the cost stays linear in the size of the array.
+ */
+function dropElementsToFit(arr: unknown[], cap: number, fromEnd: boolean): void {
+  const lengths = arr.map((element) => JSON.stringify(element).length);
+  // Brackets, the elements, and the commas between them.
+  let total = 2 + lengths.reduce((n, l) => n + l, 0) + Math.max(0, arr.length - 1);
+  let dropped = 0;
+  while (dropped < arr.length && total > cap) {
+    const index = fromEnd ? arr.length - 1 - dropped : dropped;
+    dropped++;
+    total -= (lengths[index] ?? 0) + (dropped < arr.length ? 1 : 0);
+  }
+  if (fromEnd) arr.length -= dropped;
+  else arr.splice(0, dropped);
 }
 
 interface StringLeaf {
@@ -399,28 +418,34 @@ function truncateStructuredToFit(
   let json = JSON.stringify(clone);
 
   // Safety pass: escaping and markers can still nudge past the cap. Halve the
-  // currently-longest leaf until we fit (bounded iterations).
-  let guard = 0;
-  while (json.length > cap && guard++ < 500) {
-    let longest: StringLeaf | undefined;
-    for (const l of leaves) {
-      if (!longest || l.get().length > longest.get().length) longest = l;
+  // currently-longest leaf until we fit (bounded iterations). The encoded size
+  // is tracked from the one leaf that changed: encoding the whole value again
+  // on every step would block the event loop for seconds on large content.
+  if (json.length > cap && leaves.length > 0) {
+    const lengths = leaves.map((l) => l.get().length);
+    let encodedLength = json.length;
+    let guard = 0;
+    while (encodedLength > cap && guard++ < 500) {
+      let longest = 0;
+      for (let i = 1; i < lengths.length; i++) {
+        if ((lengths[i] ?? 0) > (lengths[longest] ?? 0)) longest = i;
+      }
+      const leaf = leaves[longest];
+      if (!leaf || leaf.get().length <= 1) break;
+      const before = leaf.get();
+      const after = before.slice(0, Math.max(1, Math.floor(before.length / 2)));
+      leaf.set(after);
+      lengths[longest] = after.length;
+      encodedLength += JSON.stringify(after).length - JSON.stringify(before).length;
     }
-    if (!longest || longest.get().length <= 1) break;
-    const s = longest.get();
-    longest.set(s.slice(0, Math.max(1, Math.floor(s.length / 2))));
     json = JSON.stringify(clone);
   }
 
   // Last resort: structure alone exceeds the cap — drop whole top-level
   // elements (front for messages, end for documents) until it fits.
   if (json.length > cap && Array.isArray(clone)) {
-    const arr = clone as unknown[];
-    while (arr.length > 0 && json.length > cap) {
-      if (dropFromEnd) arr.pop();
-      else arr.shift();
-      json = JSON.stringify(clone);
-    }
+    dropElementsToFit(clone, cap, dropFromEnd);
+    json = JSON.stringify(clone);
   }
 
   return { json, originalSizeBytes };

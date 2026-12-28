@@ -59,7 +59,7 @@ A pass means the endpoint accepted the export. The test does not query the backe
 
 ## Things to verify on first integration
 
-- **Attribute size limits:** many backends cap the size of one attribute. Content is unbounded by default, so if your prompts are larger than your backend's limit, set `new Client({ contentCapture: { maxContentLength: <limit> } })`.
+- **Attribute size limits:** the library caps each content attribute at 1,048,576 characters by default. The cap counts characters, not bytes, and applies to each attribute on its own, so it does not keep a whole span under a backend's size limit. If your backend's attribute limit is lower, set `new Client({ contentCapture: { maxContentLength: <limit> } })`.
 - **Histogram buckets:** the histograms suggest bucket boundaries to the SDK. If dashboards look wrong, compare with the bucket families in [semconv-mapping.md](semconv-mapping.md#metrics).
 - **`service.name`:** most backends group data by service. Set `OTEL_SERVICE_NAME`, and `deployment.environment.name` in `OTEL_RESOURCE_ATTRIBUTES`, so dev, staging and prod stay separate.
 

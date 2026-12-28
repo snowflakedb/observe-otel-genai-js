@@ -16,7 +16,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { resolveConfig } from '../src/config.js';
 import {
+  DEFAULT_MAX_CONTENT_LENGTH,
   defaultContentCapture,
   resolveContentCaptureMode,
   truncate,
@@ -109,16 +111,36 @@ describe('content on span attributes', () => {
     expect(system).toEqual([{ type: 'text', content: 'You are helpful' }]);
   });
 
-  it('does not truncate by default (unlimited) — emits full valid JSON', async () => {
-    const long = 'X'.repeat(100_000);
+  const overDefaultCap = 'X'.repeat(DEFAULT_MAX_CONTENT_LENGTH + 1);
+
+  it('trims content longer than the default cap', async () => {
     const rec = h.client.startGeneration({ model: { provider: 'p', name: 'm' } });
-    rec.setResult({ input: [{ role: 'user', parts: [{ kind: 'text', text: long }] }] });
+    rec.setResult({ input: [{ role: 'user', parts: [{ kind: 'text', text: overDefaultCap }] }] });
     await rec.end();
 
     const [span] = h.spans.getFinishedSpans();
     const raw = span!.attributes[ATTR_INPUT_MESSAGES] as string;
-    const parsed = JSON.parse(raw);
-    expect(parsed).toEqual([{ role: 'user', parts: [{ type: 'text', content: long }] }]);
+    expect(raw.length).toBeLessThanOrEqual(DEFAULT_MAX_CONTENT_LENGTH);
+    expect(JSON.parse(raw)[0].role).toBe('user');
+    expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.truncated`]).toBe(true);
+  });
+
+  it('keeps the default cap when only other capture fields are set', () => {
+    const config = resolveConfig({ contentCapture: { truncationStrategy: 'end' } });
+    expect(config.contentCapture.maxContentLength).toBe(DEFAULT_MAX_CONTENT_LENGTH);
+  });
+
+  it.each([0, Number.POSITIVE_INFINITY])('maxContentLength %s turns the cap off', async (cap) => {
+    await h.shutdown();
+    h = createHarness({ contentCaptureMode: 'full', contentCapture: { maxContentLength: cap } });
+
+    const rec = h.client.startGeneration({ model: { provider: 'p', name: 'm' } });
+    rec.setResult({ input: [{ role: 'user', parts: [{ kind: 'text', text: overDefaultCap }] }] });
+    await rec.end();
+
+    const [span] = h.spans.getFinishedSpans();
+    const parsed = JSON.parse(span!.attributes[ATTR_INPUT_MESSAGES] as string);
+    expect(parsed[0].parts[0].content).toBe(overDefaultCap);
     expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.truncated`]).toBeUndefined();
   });
 
@@ -147,6 +169,35 @@ describe('content on span attributes', () => {
     expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.truncated`]).toBe(true);
     expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.original_size_bytes`]).toBeGreaterThan(500);
   });
+
+  it('trims a very long list of short messages without blocking', async () => {
+    await h.shutdown();
+    h = createHarness({ contentCaptureMode: 'full' });
+    const count = 30_000;
+    const rec = h.client.startGeneration({ model: { provider: 'openai', name: 'm' } });
+    rec.setResult({
+      input: Array.from({ length: count }, () => ({
+        role: 'user' as const,
+        parts: [{ kind: 'text' as const, text: 'hi' }],
+      })),
+    });
+    const startedAt = performance.now();
+    await rec.end();
+    // Takes about 0.2 s. Encoding the whole list again for each dropped message
+    // took over 40 s.
+    expect(performance.now() - startedAt).toBeLessThan(5_000);
+
+    const [span] = h.spans.getFinishedSpans();
+    const encoded = span!.attributes[ATTR_INPUT_MESSAGES] as string;
+    expect(encoded.length).toBeLessThanOrEqual(DEFAULT_MAX_CONTENT_LENGTH);
+    const kept = JSON.parse(encoded) as unknown[];
+    expect(kept.length).toBeGreaterThan(0);
+    expect(kept.length).toBeLessThan(count);
+    // One more message would not have fit.
+    const messageLength = JSON.stringify(kept[0]).length + 1;
+    expect(encoded.length + messageLength).toBeGreaterThan(DEFAULT_MAX_CONTENT_LENGTH);
+    expect(span!.attributes[`${ATTR_INPUT_MESSAGES}.truncated`]).toBe(true);
+  }, 60_000);
 
   it('drops the parameters schema but keeps type, name and description when that fits', async () => {
     // Tier 1: shed the large optional schema wholesale (never keyword-mutated)

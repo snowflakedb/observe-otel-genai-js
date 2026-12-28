@@ -192,7 +192,7 @@ Content is written as span attributes in the OTel GenAI 1.37+ structured message
 | `gen_ai.retrieval.query.text`, `gen_ai.retrieval.documents` | `retrieval` | no | yes |
 | `gen_ai.embeddings.input_texts` | `embeddings` | yes, if `embeddingCapture.captureInput` is on | same |
 
-Size: no limit by default, so OpenTelemetry's `OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT` and your backend decide. Set `contentCapture.maxContentLength` to cap each value:
+Size: each value is capped at 1,048,576 characters by default (`DEFAULT_MAX_CONTENT_LENGTH`). Set `contentCapture.maxContentLength` to change the cap, or to `0` to turn it off. `gen_ai.embeddings.input_texts` is not covered; it has its own limits in `embeddingCapture`. A value over the cap is trimmed:
 
 - Message, system instruction, and document attributes stay valid JSON. Text values (`content`, `arguments`, `response`, `text`) are shortened first, and structural fields such as `role`, `type`, and `id` are kept. If that is not enough, whole entries are dropped: the oldest messages, or the lowest-ranked documents.
 - Tool definitions drop `parameters`, then `description`, then whole entries from the end.
