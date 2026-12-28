@@ -369,4 +369,22 @@ describe('Anthropic adapter — wrapAnthropic proxy + withMetadata', () => {
     expect(span?.attributes['gen_ai.conversation.id']).toBe('conv-anthropic-1');
     expect(span?.attributes['acme.tenant.id']).toBe('t-1');
   });
+
+  it('keeps per-call metadata when the params object is reused or copied', async () => {
+    await h.shutdown();
+    h = createHarness({ contentCaptureMode: 'full' });
+    const fake = makeFakeAnthropic(async () => ({ id: 'm', model: 'claude', content: [] }));
+    const wrapped = wrapAnthropic(h.client, fake);
+    const params = withMetadata(
+      { model: 'claude', max_tokens: 8, messages: [{ role: 'user' as const, content: 'secret' }] },
+      { contentCapture: 'metadata_only' },
+    );
+    await wrapped.messages.create(params);
+    await wrapped.messages.create(params);
+    await wrapped.messages.create({ ...params, max_tokens: 9 });
+
+    const spans = h.spans.getFinishedSpans();
+    expect(spans).toHaveLength(3);
+    for (const span of spans) expect(span.attributes['gen_ai.input.messages']).toBeUndefined();
+  });
 });

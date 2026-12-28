@@ -567,6 +567,47 @@ describe('OpenAIInstrumentation', () => {
     expect(Object.keys(server.requests[0]?.body ?? {}).sort()).toEqual(['messages', 'model']);
   });
 
+  it('keeps per-call metadata when the params object is reused or copied', async () => {
+    const client = await setup(() => chatCompletion(), { contentCapture: 'full' });
+    const params = withMetadata(
+      { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'secret' }] },
+      { agentName: 'planner', contentCapture: 'metadata_only' },
+    );
+    await client.chat.completions.create(params);
+    await client.chat.completions.create(params);
+    await client.chat.completions.create({ ...params, temperature: 0 });
+
+    const spans = chatSpans(h);
+    expect(spans).toHaveLength(3);
+    for (const span of spans) {
+      expect(span.attributes[ATTR_AGENT_NAME]).toBe('planner');
+      expect(span.attributes[ATTR_INPUT_MESSAGES]).toBeUndefined();
+    }
+  });
+
+  it("keeps per-call metadata through the SDK's own stream helper", async () => {
+    const chunk = (delta: object, finish_reason: string | null) => ({
+      id: 'c1',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'gpt-4o-mini',
+      choices: [{ index: 0, delta, finish_reason }],
+    });
+    const client = await setup(
+      () => ({ sse: [chunk({ role: 'assistant', content: 'hi' }, null), chunk({}, 'stop')] }),
+      { contentCapture: 'full' },
+    );
+    const params = withMetadata(
+      { model: 'gpt-4o-mini', messages: [{ role: 'user', content: 'secret' }] },
+      { agentName: 'planner', contentCapture: 'metadata_only' },
+    );
+    await client.chat.completions.stream(params).finalChatCompletion();
+
+    const span = onlyChatSpan(h);
+    expect(span.attributes[ATTR_AGENT_NAME]).toBe('planner');
+    expect(span.attributes[ATTR_INPUT_MESSAGES]).toBeUndefined();
+  });
+
   it('emits exactly one span when wrapOpenAI and the instrumentation are both installed', async () => {
     // The proxy resolves `create` through the prototype, so once the
     // instrumentation has patched it, the proxy would instrument an

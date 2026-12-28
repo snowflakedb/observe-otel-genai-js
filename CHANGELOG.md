@@ -28,6 +28,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `messages`, `input`, `question`, `text` or `output` to read is no longer recorded
   as JSON, since it can hold tool results and retrieved documents. A string `answer`
   in the output is still recorded.
+- OpenAI and Anthropic: options set with `withMetadata`, including `contentCapture`,
+  now apply to every call made with the same params object, to copies of it, and to
+  the OpenAI SDK's `.stream()` helpers. They used to apply to the first call only,
+  so a per-call `metadata_only` could be lost on the next one.
 - Trimming content with many small parts, such as tens of thousands of short
   messages, no longer blocks the event loop for seconds. The trimmed output is
   unchanged.

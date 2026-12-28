@@ -54,7 +54,6 @@ const accessor = createMetadataAccessor<OpenAIAdapterOptions>(
 );
 export const withMetadata = accessor.withMetadata;
 const readMetadata = accessor.readMetadata;
-const stripMetadata = accessor.stripMetadata;
 const resolveParams = accessor.resolveParams;
 
 /**
@@ -175,7 +174,6 @@ function wrapCompletions(client: Client, openai: OpenAI, completions: unknown) {
           const create = openai.chat.completions.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.chat.completions, params, ...rest);
           const options = callOptions({}, params);
-          stripMetadata(params);
           const raw = create.call(openai.chat.completions, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
             instrumentChatCompletionApiPromise(client, p, params, options, openai.baseURL),
@@ -196,7 +194,6 @@ function wrapResponses(client: Client, openai: OpenAI, responses: unknown) {
           const create = openai.responses.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.responses, params, ...rest);
           const options = callOptions({}, params);
-          stripMetadata(params);
           const raw = create.call(openai.responses, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
             instrumentResponseApiPromise(client, p, params, options, openai.baseURL),
@@ -217,7 +214,6 @@ function wrapEmbeddings(client: Client, openai: OpenAI, embeddings: unknown) {
           const create = openai.embeddings.create as (...a: unknown[]) => unknown;
           if (isInstrumented(create)) return create.call(openai.embeddings, params, ...rest);
           const options = callOptions({}, params);
-          stripMetadata(params);
           const raw = create.call(openai.embeddings, params, ...rest);
           return instrumentOrPassThrough(raw, (p) =>
             instrumentEmbeddingApiPromise(client, p, params, options, openai.baseURL),
@@ -242,9 +238,9 @@ function baseURLOf(resource: unknown): string | undefined {
  * Builds a shimmer-style wrapper for `Completions.prototype.create`. The
  * instrumentation applies this to the SDK's prototype method; `original` is the
  * un-instrumented `create`. We read any per-call metadata attached via
- * {@link withMetadata}, strip it before it hits the wire, and drive the shared
- * {@link runChatCompletion} core with an `invoke` that calls `original` on the
- * resource instance — so we never recurse back into the patched method.
+ * {@link withMetadata} and drive the shared {@link runChatCompletion} core with
+ * an `invoke` that calls `original` on the resource instance — so we never
+ * recurse back into the patched method.
  *
  * @internal
  */
@@ -258,7 +254,6 @@ export function patchChatCompletionsCreate(
       const rest = args.slice(1);
       // Instrumentation-level defaults, overridable per call via withMetadata().
       const options = callOptions(defaults, params);
-      stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
         instrumentChatCompletionApiPromise(client, p, params, options, baseURLOf(this)),
@@ -285,7 +280,6 @@ export function patchResponsesCreate(
       const params = args[0] as ResponseCreateParams;
       const rest = args.slice(1);
       const options = callOptions(defaults, params);
-      stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
         instrumentResponseApiPromise(client, p, params, options, baseURLOf(this)),
@@ -308,7 +302,6 @@ export function patchEmbeddingsCreate(
       const params = args[0] as EmbeddingCreateParams;
       const rest = args.slice(1);
       const options = callOptions(defaults, params);
-      stripMetadata(params);
       const raw = original.apply(this, [params, ...rest]);
       return instrumentOrPassThrough(raw, (p) =>
         instrumentEmbeddingApiPromise(client, p, params, options, baseURLOf(this)),

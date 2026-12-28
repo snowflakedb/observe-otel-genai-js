@@ -19,11 +19,14 @@
  * Shared per-call metadata plumbing for OpenAI / Anthropic adapters.
  *
  * Both providers expose a single `create(params)` entry point and don't have
- * a place to hand metadata in. We attach it under a non-enumerable Symbol on
- * the params object so the proxy can pick it up before forwarding the call.
+ * a place to hand metadata in. We attach it under a Symbol on the params object
+ * so the proxy can pick it up before forwarding the call.
  *
- * The Symbol is stripped before the params reach the underlying SDK so it
- * never leaks into the wire request.
+ * The Symbol stays on the params, so a later call with the same object is
+ * recorded the same way, and it is enumerable, so a copy (`{ ...params }`, or the
+ * one the SDK's own `.stream()` makes) keeps it. Losing it would drop a per-call
+ * `contentCapture: 'metadata_only'`. It does not reach the wire: `JSON.stringify`
+ * skips Symbol keys.
  */
 
 import { type Context, context, createContextKey } from '@opentelemetry/api';
@@ -104,7 +107,6 @@ export function createMetadataAccessor<O extends AdapterCallOptions>(
 ): {
   withMetadata: <T extends object>(params: T, options: O) => T;
   readMetadata: (params: unknown) => O;
-  stripMetadata: <T>(params: T) => T;
   resolveParams: <T>(params: T, options: O) => { params: T; options: O };
 } {
   // Module-local Symbol (NOT Symbol.for): a globally-registered symbol would
@@ -116,7 +118,7 @@ export function createMetadataAccessor<O extends AdapterCallOptions>(
   function withMetadata<T extends object>(params: T, options: O): T {
     Object.defineProperty(params, KEY, {
       value: options,
-      enumerable: false,
+      enumerable: true,
       configurable: true,
       writable: true,
     });
@@ -131,24 +133,14 @@ export function createMetadataAccessor<O extends AdapterCallOptions>(
     return {} as O;
   }
 
-  function stripMetadata<T>(params: T): T {
-    if (params && typeof params === 'object') {
-      delete (params as Record<symbol, unknown>)[KEY];
-    }
-    return params;
-  }
-
   function resolveParams<T>(params: T, options: O): { params: T; options: O } {
-    // Merge any metadata attached in-place via withMetadata(params, opts), then
-    // strip the brand so it never reaches the provider wire request. Using the
+    // Merge any metadata attached in-place via withMetadata(params, opts). Using the
     // symbol brand (not structural key-matching on `params`/`options`) means a
     // native provider params object is never misread as a metadata wrapper.
-    const attached = readMetadata(params);
-    stripMetadata(params);
-    return { params, options: mergeCallOptions(attached, options) };
+    return { params, options: mergeCallOptions(readMetadata(params), options) };
   }
 
-  return { withMetadata, readMetadata, stripMetadata, resolveParams };
+  return { withMetadata, readMetadata, resolveParams };
 }
 
 /**
