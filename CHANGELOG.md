@@ -32,6 +32,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now apply to every call made with the same params object, to copies of it, and to
   the OpenAI SDK's `.stream()` helpers. They used to apply to the first call only,
   so a per-call `metadata_only` could be lost on the next one.
+- `wrapAnthropic` passes the second argument of `messages.create` (`signal`,
+  `timeout`, `headers`, `maxRetries`) on to the SDK. It used to be dropped, so an
+  abort signal or a timeout had no effect.
 - Trimming content with many small parts, such as tens of thousands of short
   messages, no longer blocks the event loop for seconds. The trimmed output is
   unchanged.

@@ -79,7 +79,14 @@ async function runMessageCreate(
   anthropic: Anthropic,
   params: MessageCreateParams,
   options: AnthropicAdapterOptions,
+  rest: unknown[] = [],
 ): Promise<AnthropicMessage | AsyncIterable<unknown>> {
+  const create = (): unknown =>
+    (anthropic.messages.create as (...a: unknown[]) => unknown).call(
+      anthropic.messages,
+      params,
+      ...rest,
+    );
   const isStream = (params as { stream?: boolean }).stream === true;
   const seed: GenerationStart = {
     model: { provider: 'anthropic', name: params.model },
@@ -114,7 +121,7 @@ async function runMessageCreate(
 
     let stream: AsyncIterable<Record<string, unknown>>;
     try {
-      stream = (await anthropic.messages.create(params)) as AsyncIterable<Record<string, unknown>>;
+      stream = (await create()) as AsyncIterable<Record<string, unknown>>;
     } catch (err) {
       rec.setCallError(err);
       await rec.end();
@@ -206,7 +213,7 @@ async function runMessageCreate(
   await using rec = client.startGeneration(seed);
   rec.setResult({ input: mapAnthropicInput(params.messages) });
   try {
-    const result = (await anthropic.messages.create(params)) as AnthropicMessage;
+    const result = (await create()) as AnthropicMessage;
     rec.setResult({
       responseId: result.id,
       responseModel: result.model,
@@ -243,10 +250,9 @@ function wrapMessages(client: Client, anthropic: Anthropic, messages: unknown) {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (prop === 'create') {
-        return (params: MessageCreateParams) => {
-          const options = readMetadata(params);
-          return runMessageCreate(client, anthropic, params, options);
-        };
+        // `rest` is the SDK's request options: `signal`, `timeout`, `headers`, `maxRetries`.
+        return (params: MessageCreateParams, ...rest: unknown[]) =>
+          runMessageCreate(client, anthropic, params, readMetadata(params), rest);
       }
       return typeof value === 'function' ? value.bind(target) : value;
     },
