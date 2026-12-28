@@ -55,7 +55,6 @@ const accessor = createMetadataAccessor<AnthropicAdapterOptions>(
 );
 export const withMetadata = accessor.withMetadata;
 const readMetadata = accessor.readMetadata;
-const stripMetadata = accessor.stripMetadata;
 const resolveParams = accessor.resolveParams;
 
 // -----------------------------------------------------------------------------
@@ -246,7 +245,6 @@ function wrapMessages(client: Client, anthropic: Anthropic, messages: unknown) {
       if (prop === 'create') {
         return (params: MessageCreateParams) => {
           const options = readMetadata(params);
-          stripMetadata(params);
           return runMessageCreate(client, anthropic, params, options);
         };
       }

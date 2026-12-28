@@ -240,7 +240,7 @@ await openai.chat.completions.create({
   messages: [{ role: 'user', content: 'hi' }],
 });
 
-// Per-call options ride on the params and are removed before the request is sent.
+// Per-call options ride on the params object, and on copies of it, and are not sent to the provider.
 await openai.chat.completions.create(
   withMetadata(
     { model: 'gpt-4o', messages: [{ role: 'user', content: 'hi' }] },
