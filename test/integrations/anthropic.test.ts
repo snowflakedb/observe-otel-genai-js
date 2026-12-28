@@ -24,7 +24,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import { SpanStatusCode } from '@opentelemetry/api';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   instrumentedMessageCreate,
@@ -368,6 +368,21 @@ describe('Anthropic adapter — wrapAnthropic proxy + withMetadata', () => {
     expect(span?.attributes['gen_ai.agent.name']).toBe('responder');
     expect(span?.attributes['gen_ai.conversation.id']).toBe('conv-anthropic-1');
     expect(span?.attributes['acme.tenant.id']).toBe('t-1');
+  });
+
+  it.each([false, true])('passes request options on to the SDK (stream: %s)', async (stream) => {
+    const create = vi.fn(async (..._args: unknown[]) =>
+      stream ? (async function* () {})() : { id: 'm', model: 'claude', content: [] },
+    );
+    const wrapped = wrapAnthropic(h.client, { messages: { create } } as unknown as Anthropic);
+    const params = { model: 'claude', max_tokens: 8, messages: [], stream };
+    const requestOptions = { signal: new AbortController().signal, timeout: 1000 };
+
+    const out = await wrapped.messages.create(params, requestOptions);
+    if (stream) for await (const _ of out as AsyncIterable<unknown>);
+
+    expect(create.mock.calls).toEqual([[params, requestOptions]]);
+    expect(h.spans.getFinishedSpans()).toHaveLength(1);
   });
 
   it('keeps per-call metadata when the params object is reused or copied', async () => {
